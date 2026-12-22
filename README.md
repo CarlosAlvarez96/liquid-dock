@@ -2,157 +2,159 @@
 
 # Vitral
 
-**Un dock de cristal para Windows 11, con tus apps, tu música, tus mensajes y tu Claude Code.**
+**A glass dock for Windows 11 with your apps, your music, your messages and your Claude Code.**
 
-![Beta](https://img.shields.io/badge/estado-beta-F5A623)
+**English** · [Español](README.es.md)
+
+![Beta](https://img.shields.io/badge/status-beta-F5A623)
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
-![Rust](https://img.shields.io/badge/Rust-nativo-B7410E)
-![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3DA639)
-![1 MB](https://img.shields.io/badge/tamaño-1_MB-8A2BE2)
+![Rust](https://img.shields.io/badge/Rust-native-B7410E)
+![MIT License](https://img.shields.io/badge/license-MIT-3DA639)
+![1 MB](https://img.shields.io/badge/size-1_MB-8A2BE2)
 
-![Vitral en el escritorio](docs/dock.png)
+![Vitral on the desktop](docs/dock.png)
 
 </div>
 
-Vitral sustituye la barra de tareas por un dock translúcido que ocupa solo lo que ocupa su contenido.
-Está escrito en Rust sobre las API gráficas de Windows: sin Electron, sin WebView y sin telemetría.
-En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un núcleo en reposo.
+Vitral replaces the taskbar with a translucent dock that is only as wide as its contents.
+It is written in Rust on top of the Windows graphics APIs: no Electron, no WebView, no telemetry.
+On the machine it is developed on, it uses about 70 MB of RAM and less than 1% of one core when idle.
 
-## Qué hace
+## Features
 
 | | |
 |---|---|
-| **Cristal de verdad** | Desenfoca en directo lo que tiene detrás, con brillo y borde. |
-| **Zoom al pasar** | Los iconos crecen bajo el cursor sin que se mueva lo que estás señalando. |
-| **Claude Code** | Tu última sesión y su estado, tokens de hoy y de 7 días, y los límites del plan. |
-| **Spotify** | Un icono que se despliega con portada, progreso y controles cuando hay música. |
-| **WhatsApp** | Carrusel de mensajes pendientes. El texto solo aparece al pasar el ratón. |
-| **Steam** | Tus tres últimos juegos, a un clic. |
-| **Centro de control** | Iconos de la bandeja, red, volumen, batería, calendario y notificaciones. |
-| **No molesta al jugar** | Desaparece con cualquier aplicación a pantalla completa. |
+| **Real glass** | Live blur of whatever is behind it, with highlights and an edge. |
+| **Hover zoom** | Icons grow under the cursor without moving the one you are pointing at. |
+| **Claude Code** | Your latest session and its status, tokens for today and the last 7 days, and plan limits. |
+| **Spotify** | An icon that expands into cover art, progress and controls while music is playing. |
+| **WhatsApp** | A carousel of pending messages. The text only shows on hover. |
+| **Steam** | Your last three games, one click away. |
+| **Control center** | Tray icons, network, volume, battery, calendar and notifications. |
+| **Stays out of games** | Disappears whenever an app goes full screen. |
 
-![Zoom de los iconos](docs/zoom.png)
+![Icon zoom](docs/zoom.png)
 
-## Instalación
+## Installation
 
-### [⬇ Descargar Vitral](https://github.com/CarlosAlvarez96/vitral/releases/latest/download/Instalar-Vitral.exe)
+### [⬇ Download Vitral](https://github.com/CarlosAlvarez96/vitral/releases/latest/download/Instalar-Vitral.exe)
 
-1. Abre el archivo descargado, `Instalar-Vitral.exe`.
-2. Si Windows dice que **protegió tu PC**, pulsa **Más información** y luego **Ejecutar de todas formas**.
-   Sale porque el programa no está firmado, algo que cuesta dinero.
-3. Pulsa **Siguiente** hasta terminar. No pide contraseña de administrador.
+1. Open the downloaded file, `Instalar-Vitral.exe`.
+2. If Windows says it **protected your PC**, click **More info** and then **Run anyway**.
+   This appears because the program is not signed, which costs money.
+3. Click **Siguiente** (Next) until it finishes. It does not need administrator rights.
 
-> **Vitral está en beta.** Se ha probado en muy pocos equipos y puede tener fallos. Si encuentras uno,
-> [cuéntalo aquí](https://github.com/CarlosAlvarez96/vitral/issues).
+> **Vitral is in beta.** It has been tested on very few machines and may have bugs. If you find one,
+> [please report it](https://github.com/CarlosAlvarez96/vitral/issues).
 
-Necesitas Windows 11. Vitral copia las apps que tengas ancladas en la barra de tareas y activa solo los widgets
-de las apps que tengas instaladas.
+It requires Windows 11. **The installer and the dock are currently only in Spanish.** Vitral copies the apps pinned
+to your taskbar and only enables the widgets for apps you have installed.
 
-**¿Quieres volver a la barra de siempre?** Pulsa el engranaje, junto al reloj, y **Salir de Vitral**.
-Para quitarlo del todo, vuelve a abrir el instalador y elige **Desinstalar Vitral**, o ve a Configuración → Aplicaciones → Aplicaciones instaladas → Vitral → Desinstalar.
+**Want the regular taskbar back?** Click the gear next to the clock, then **Salir de Vitral** (Quit).
+To remove it completely, open the installer again and choose **Desinstalar Vitral** (Uninstall), or go to
+Settings → Apps → Installed apps → Vitral → Uninstall.
 
-**¿Ya lo tienes y hay versión nueva?** Abre el instalador nuevo: detecta la anterior, la quita y conserva tus ajustes.
+**Updating?** Open the new installer: it detects the previous version, removes it and keeps your settings.
 
-**¿No aparece la barra de Windows?** Un proceso vigilante la devuelve si Vitral se cierra de golpe. Si aun así
-falta, abre Vitral desde el menú Inicio (tecla Windows) y sal desde el engranaje.
+**Windows taskbar missing?** A watchdog process brings it back if Vitral closes unexpectedly. If it is still
+missing, open Vitral from the Start menu (Windows key) and quit it from the gear.
 
-**¿Windows lo bloquea sin dejarte continuar?** Es el Control inteligente de aplicaciones, que no admite programas
-sin firmar. En ese equipo no podrás usar Vitral; no recomendamos desactivarlo solo por esto.
+**Windows blocks it with no way to continue?** That is Smart App Control, which does not allow unsigned programs.
+Vitral will not run on that machine; we do not recommend turning it off just for this.
 
-## Uso
+## Usage
 
-| Dónde | Clic | Clic derecho | Otros |
+| Where | Click | Right click | Other |
 |---|---|---|---|
-| App | Abrir, enfocar o minimizar | Ventanas, anclar, cerrar | Clic central: nueva ventana |
-| Sesión de Claude | Ir a ella o reanudarla | Las 8 últimas | |
-| Consumo de Claude | Desglose | | |
-| Spotify | Abrir; pausa y siguiente | Controles, quitar | |
-| YouTube | Abrir | Suscripciones, ver más tarde, quitar | |
-| WhatsApp | Abrir | Quitar | Rueda: cambiar de mensaje |
-| Juego | Jugar | Biblioteca, abrir Steam, quitar | |
-| Volumen | Salidas de sonido | Silenciar, mezclador, ajustes | Rueda: subir o bajar. Clic central: silenciar |
-| Batería | Ajustes de energía | Ajustes de energía | |
-| Engranaje | Preferencias: tamaño, icono de Inicio, widgets, salir | Lo mismo | |
-| Reloj | Calendario | Ajustar fecha y hora | |
+| App | Open, focus or minimize | Windows, pin, close | Middle click: new window |
+| Claude session | Go to it or resume it | The last 8 | |
+| Claude usage | Breakdown | | |
+| Spotify | Open; pause and next | Controls, remove | |
+| YouTube | Open | Subscriptions, watch later, remove | |
+| WhatsApp | Open | Remove | Wheel: switch message |
+| Game | Play | Library, open Steam, remove | |
+| Volume | Sound outputs | Mute, mixer, settings | Wheel: up or down. Middle click: mute |
+| Battery | Power settings | Power settings | |
+| Gear | Preferences: size, Start icon, widgets, quit | Same | |
+| Clock | Calendar | Set date and time | |
 
-Arrastra apps y widgets para ordenarlos como quieras.
+Drag apps and widgets to arrange them however you like.
 
-En el engranaje → Widgets eliges cuáles se ven. Los de apps que no tienes salen en gris.
+Choose which widgets are visible in the gear → Widgets. Those for apps you do not have are grayed out.
 
-### Límites del plan de Claude
+### Claude plan limits
 
-Claude Code los entrega a su línea de estado. Para que Vitral los vea, añade esto a `~/.claude/settings.json`
-(con barras `/`):
+Claude Code passes them to its status line. To let Vitral see them, add this to `~/.claude/settings.json`
+(with forward slashes):
 
 ```json
-"statusLine": { "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/Vitral/vitral.exe --statusline" }
+"statusLine": { "type": "command", "command": "C:/Users/YOUR_USER/AppData/Local/Programs/Vitral/vitral.exe --statusline" }
 ```
 
-Si desinstalas Vitral, quita también esa línea.
+If you uninstall Vitral, remove that line too.
 
-## Configuración
+## Configuration
 
-`%APPDATA%\Vitral\config.json`. Los cambios se aplican al guardar.
+`%APPDATA%\Vitral\config.json`. Changes apply when you save the file.
 
-| Clave | Por defecto | |
+| Key | Default | |
 |---|---|---|
-| `size` | `0.9` | Tamaño general, sobre la escala de pantalla |
-| `icon_size` | `39` | Tamaño de los iconos |
-| `zoom` | `1.55` | Aumento al pasar el ratón (`1` lo desactiva) |
-| `tint` | `0.22` | Oscuridad del cristal, de `0` a `1` |
-| `start_icon` | `"azul"` | También `"loseta"` o `"puntos"` |
-| `hidden` | `[]` | Widgets que has quitado: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
-| `order` | | Orden de apps y widgets; se guarda al arrastrarlos |
-| `pins` | | Rutas de `.exe` o identificadores de app |
-| `hide_taskbar` | `true` | Ocultar la barra de Windows (requiere reiniciar el dock) |
+| `size` | `0.9` | Overall size, on top of the display scale |
+| `icon_size` | `39` | Icon size |
+| `zoom` | `1.55` | Hover magnification (`1` turns it off) |
+| `tint` | `0.22` | Glass darkness, from `0` to `1` |
+| `start_icon` | `"azul"` (blue) | Also `"loseta"` (glass tile) or `"puntos"` (dots) |
+| `hidden` | `[]` | Widgets you have removed: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
+| `order` | | Order of apps and widgets; saved when you drag them |
+| `pins` | | `.exe` paths or app identifiers |
+| `hide_taskbar` | `true` | Hide the Windows taskbar (requires restarting the dock) |
 
-## Privacidad
+## Privacy
 
-- No pide cuentas ni contraseñas, y no hace conexiones de red propias.
-- **Claude Code:** lee las transcripciones y el estado de las sesiones en `~/.claude`. No abre las credenciales.
-- **WhatsApp:** lee las notificaciones de Windows, solo en memoria. Nunca las guarda.
-- **Steam:** lee sus archivos locales (juegos instalados, últimas partidas y carátulas).
-- No inyecta código en otros programas.
+- It asks for no accounts or passwords, and makes no network connections of its own.
+- **Claude Code:** reads session transcripts and status in `~/.claude`. It does not open your credentials.
+- **WhatsApp:** reads Windows notifications, in memory only. It never stores them.
+- **Steam:** reads its local files (installed games, recent sessions and cover art).
+- It does not inject code into other programs.
 
-## Limitaciones
+## Limitations
 
-- El dock aparece solo en el monitor principal; la barra de Windows se oculta en todos.
-- Los chats de WhatsApp silenciados no generan notificación, así que no salen.
-- No está probado con sistemas anti-cheat.
-- El indicador de batería solo sale en equipos con batería.
-- Usa algunos comportamientos de Windows sin documentar (la bandeja, los menús oscuros) que una actualización
-  podría cambiar.
+- The dock only appears on the main display; the Windows taskbar is hidden on all of them.
+- Muted WhatsApp chats do not generate notifications, so they do not show up.
+- It has not been tested with anti-cheat systems.
+- The battery indicator only appears on devices with a battery.
+- It relies on some undocumented Windows behavior (the tray, dark menus) that an update could change.
 
-## Compilar
+## Building
 
-Necesitas [Rust](https://rustup.rs) y las Build Tools de Visual Studio (C++ y SDK de Windows 11).
+You need [Rust](https://rustup.rs) and the Visual Studio Build Tools (C++ and the Windows 11 SDK).
 
 ```
 cargo build --release
 target\release\vitral.exe
 ```
 
-El instalador se genera con [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\vitral.iss`.
+The installer is built with [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\vitral.iss`.
 
-Para probar sin ocultar la barra: `vitral.exe --keep-taskbar`. Para hacer capturas con datos inventados:
+To try it without hiding the taskbar: `vitral.exe --keep-taskbar`. To take screenshots with made-up data:
 `vitral.exe --demo`.
 
 <details>
-<summary>Cómo está organizado</summary>
+<summary>Project layout</summary>
 
-| Archivo | |
+| File | |
 |---|---|
-| `main.rs` | Arranque, ventanas, hilos y vigilante |
-| `app.rs` | Contenido, disposición, animación e interacción |
-| `gfx.rs`, `glass.rs` | Composición, cristal y dibujo |
-| `feeds.rs` | Spotify, WhatsApp y Steam |
-| `claude.rs` | Sesiones, tokens y límites |
-| `taskbar.rs`, `tray.rs` | Barra de Windows, espacio reservado y bandeja |
-| `windows_list.rs`, `system.rs` | Ventanas, iconos, red y volumen |
+| `main.rs` | Startup, windows, threads and watchdog |
+| `app.rs` | Content, layout, animation and interaction |
+| `gfx.rs`, `glass.rs` | Composition, glass and drawing |
+| `feeds.rs` | Spotify, WhatsApp and Steam |
+| `claude.rs` | Sessions, tokens and limits |
+| `taskbar.rs`, `tray.rs` | Windows taskbar, reserved space and tray |
+| `windows_list.rs`, `system.rs` | Windows, icons, network and volume |
 
 </details>
 
-## Licencia
+## License
 
-[MIT](LICENSE). Proyecto independiente, sin relación con Anthropic, Microsoft, Spotify, WhatsApp, YouTube ni Valve.
-Sus nombres e iconos pertenecen a sus dueños.
+[MIT](LICENSE). An independent project, not affiliated with Anthropic, Microsoft, Spotify, WhatsApp, YouTube or Valve.
+Their names and icons belong to their respective owners.
