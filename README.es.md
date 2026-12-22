@@ -12,7 +12,7 @@
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3DA639)
 ![1 MB](https://img.shields.io/badge/tamaño-1_MB-8A2BE2)
 
-![Liquid Dock en el escritorio](docs/dock.png)
+![Los iconos crecen al pasar el ratón y YouTube cambia de sitio al arrastrarlo](docs/demo.gif)
 
 </div>
 
@@ -33,7 +33,7 @@ En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un nú
 | **Centro de control** | Iconos de la bandeja, red, volumen, batería, calendario y notificaciones. |
 | **No molesta al jugar** | Desaparece con cualquier aplicación a pantalla completa. |
 
-![Zoom de los iconos](docs/zoom.png)
+![Liquid Dock en el escritorio](docs/dock.png)
 
 ## Instalación
 

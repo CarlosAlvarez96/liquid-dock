@@ -12,7 +12,7 @@
 ![MIT License](https://img.shields.io/badge/license-MIT-3DA639)
 ![1 MB](https://img.shields.io/badge/size-1_MB-8A2BE2)
 
-![Liquid Dock on the desktop](docs/dock.png)
+![Icons growing on hover and YouTube being dragged to a new position](docs/demo.gif)
 
 </div>
 
@@ -33,7 +33,7 @@ On the machine it is developed on, it uses about 70 MB of RAM and less than 1% o
 | **Control center** | Tray icons, network, volume, battery, calendar and notifications. |
 | **Stays out of games** | Disappears whenever an app goes full screen. |
 
-![Icon zoom](docs/zoom.png)
+![Liquid Dock on the desktop](docs/dock.png)
 
 ## Installation
 
