@@ -36,7 +36,7 @@ En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un nú
 
 1. Descarga `vitral-windows-x64.zip` desde [Releases](../../releases/latest) y descomprímelo donde quieras.
 2. Abre `vitral.exe`. La primera vez copia las apps que tengas ancladas en la barra de tareas.
-3. Clic derecho en el reloj → **Iniciar con Windows**, si quieres que arranque solo.
+3. Engranaje, junto al volumen → **Iniciar con Windows**, si quieres que arranque solo.
 
 El ejecutable no está firmado, así que SmartScreen mostrará un aviso. Si prefieres no fiarte, compílalo tú:
 son dos órdenes, más abajo.
@@ -48,14 +48,18 @@ son dos órdenes, más abajo.
 
 | Dónde | Clic | Clic derecho | Otros |
 |---|---|---|---|
-| App | Abrir, enfocar o minimizar | Ventanas, anclar, mover, cerrar | Clic central: nueva ventana |
+| App | Abrir, enfocar o minimizar | Ventanas, anclar, cerrar | Clic central: nueva ventana |
 | Sesión de Claude | Ir a ella o reanudarla | Las 8 últimas | |
 | Consumo de Claude | Desglose | | |
-| Spotify | Abrir; pausa y siguiente | | |
-| WhatsApp | Abrir | | Rueda: cambiar de mensaje |
-| Juego | Jugar | Biblioteca, abrir Steam | |
-| Volumen | Salidas de sonido | | Rueda: subir o bajar. Clic central: silenciar |
-| Reloj | Calendario | Tamaño, icono de Inicio, ajustes, salir | |
+| Spotify | Abrir; pausa y siguiente | Controles, quitar | |
+| YouTube | Abrir | Suscripciones, ver más tarde, quitar | |
+| WhatsApp | Abrir | Quitar | Rueda: cambiar de mensaje |
+| Juego | Jugar | Biblioteca, abrir Steam, quitar | |
+| Volumen | Salidas de sonido | Silenciar, mezclador, ajustes | Rueda: subir o bajar. Clic central: silenciar |
+| Engranaje | Preferencias: tamaño, icono de Inicio, widgets, salir | Lo mismo | |
+| Reloj | Calendario | Ajustar fecha y hora | |
+
+Arrastra apps y widgets para ordenarlos como quieras.
 
 ### Límites del plan de Claude
 
@@ -77,7 +81,8 @@ Claude Code los entrega a su línea de estado. Para que Vitral los vea, añade e
 | `zoom` | `1.55` | Aumento al pasar el ratón (`1` lo desactiva) |
 | `tint` | `0.22` | Oscuridad del cristal, de `0` a `1` |
 | `start_icon` | `"azul"` | También `"loseta"` o `"puntos"` |
-| `widgets` | `["spotify", "youtube", "whatsapp", "steam"]` | Cuáles y en qué orden |
+| `widgets` | `["spotify", "youtube", "whatsapp", "steam"]` | Cuáles se muestran |
+| `order` | | Orden de apps y widgets; se guarda al arrastrarlos |
 | `pins` | | Rutas de `.exe` o identificadores de app |
 | `hide_taskbar` | `true` | Ocultar la barra de Windows (requiere reiniciar el dock) |
 

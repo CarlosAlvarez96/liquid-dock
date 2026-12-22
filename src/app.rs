@@ -43,6 +43,7 @@ pub enum Event {
     WorkerData,
     DisplayChanged,
     ExplorerRestarted,
+    CaptureLost,
     Quit,
 }
 
@@ -60,7 +61,15 @@ enum Kind {
     Tray,
     Net,
     Vol,
+    Prefs,
     Clock,
+}
+
+/// Elemento que se está arrastrando. Los juegos de Steam se mueven juntos.
+struct Drag {
+    id: String,
+    /// Distancia del cursor al borde izquierdo de lo arrastrado.
+    grab: f32,
 }
 
 struct Item {
@@ -81,6 +90,12 @@ struct Item {
     dying: bool,
     hover: f32,
     bounce: Option<Instant>,
+    /// Posición en el dock antes de cambiar de orden, para deslizarse a la nueva.
+    from: Option<f32>,
+    shift: f32,
+    home: f32,
+    /// Separación adicional con el siguiente.
+    gap: f32,
     /// Rectángulo actual en píxeles del escenario.
     rect: (f32, f32, f32, f32),
 }
@@ -127,6 +142,8 @@ pub struct App {
     mx: f32,
     zoom: f32,
     pressed: Option<Kind>,
+    press_x: f32,
+    drag: Option<Drag>,
     dock_rect: (f32, f32, f32, f32),
     input_rect: RECT,
     last: Instant,
@@ -151,10 +168,21 @@ pub struct App {
 /// Separación adicional tras cada elemento: los iconos respiran más.
 fn extra_gap(k: &Kind) -> f32 {
     match k {
-        Kind::App(_) | Kind::Start | Kind::Spotify | Kind::YouTube | Kind::WhatsApp => 6.0,
-        Kind::Game(_) => -1.0,
+        Kind::App(_) | Kind::Start | Kind::Spotify | Kind::YouTube | Kind::WhatsApp | Kind::Game(_) => 6.0,
         Kind::Sep => 5.0,
         _ => 0.0,
+    }
+}
+
+/// Nombre con el que se guarda la posición de un elemento; None si es fijo.
+fn order_id(k: &Kind) -> Option<&str> {
+    match k {
+        Kind::App(k) => Some(k),
+        Kind::Spotify => Some("spotify"),
+        Kind::YouTube => Some("youtube"),
+        Kind::WhatsApp => Some("whatsapp"),
+        Kind::Game(_) => Some("steam"),
+        _ => None,
     }
 }
 
@@ -205,8 +233,13 @@ fn panes(p: &Painter, big: f32, side: f32, gap: f32, radius: f32, c: [Rgba; 4]) 
     }
 }
 
+/// Marcas de `menu` para abrir y cerrar un submenú.
+const SUB: char = '\u{2}';
+const END: &str = "\u{3}";
+const WIDGETS: [(&str, &str); 4] =
+    [("spotify", "Spotify"), ("youtube", "YouTube"), ("whatsapp", "WhatsApp"), ("steam", "Steam")];
 const SIZES: [u32; 6] = [60, 70, 80, 90, 100, 120];
-const START_ICONS: [(&str, &str); 3] = [("azul", "azul"), ("loseta", "loseta de cristal"), ("puntos", "puntos")];
+const START_ICONS: [(&str, &str); 3] = [("azul", "Azul"), ("loseta", "Loseta de cristal"), ("puntos", "Puntos")];
 
 impl App {
     pub fn new(cfg: Config, shared: Shared, commands: std::sync::mpsc::Sender<Command>, stage: HWND, input: HWND, pop_input: HWND) -> Result<Self> {
@@ -232,6 +265,8 @@ impl App {
             mx: 0.0,
             zoom: 0.0,
             pressed: None,
+            press_x: 0.0,
+            drag: None,
             dock_rect: (0.0, 0.0, 0.0, 0.0),
             input_rect: RECT::default(),
             last: Instant::now(),
@@ -320,19 +355,33 @@ impl App {
                 keys.push(w.key.clone());
             }
         }
+        let mut middle: Vec<(Kind, f32, String)> = vec![];
         for k in keys {
             if self.has_widget(&k) {
                 continue;
             }
             if self.cfg.is_pinned(&k) || self.wins.iter().any(|w| w.key.eq_ignore_ascii_case(&k)) {
-                v.push((Kind::App(k), icon, String::new()));
+                middle.push((Kind::App(k), icon, String::new()));
             }
         }
-        v.extend(self.widgets());
+        middle.extend(self.widgets());
+        // Lo nuevo no tiene posición guardada: las apps van tras la última app y los widgets, al final.
+        let place = |k: &Kind| {
+            let id = order_id(k).unwrap_or_default();
+            self.cfg.order.iter().position(|o| o.eq_ignore_ascii_case(id))
+        };
+        let last_app = self.cfg.order.iter().rposition(|o| wl::is_path(o) || o.contains('!') || o.contains("_crx_"));
+        middle.sort_by_key(|(k, ..)| match (place(k), k) {
+            (Some(p), _) => (p, 0),
+            (None, Kind::App(_)) => (last_app.unwrap_or(0), 1),
+            _ => (usize::MAX, 0),
+        });
+        v.extend(middle);
         v.push((Kind::Sep, 1.0, String::new()));
         v.push((Kind::Tray, 28.0, format!("{}", self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Tray && !p.closing))));
         v.push((Kind::Net, 30.0, format!("{:?}", self.net)));
         v.push((Kind::Vol, 30.0, format!("{:?}", self.vol)));
+        v.push((Kind::Prefs, 30.0, String::new()));
         v.push((Kind::Clock, 82.0, Local::now().format("%d%H%M").to_string()));
         v
     }
@@ -374,6 +423,10 @@ impl App {
                         dying: false,
                         hover: 0.0,
                         bounce: None,
+                        from: None,
+                        shift: 0.0,
+                        home: 0.0,
+                        gap: 0.0,
                         rect: (0.0, 0.0, 0.0, 0.0),
                     }
                 }
@@ -414,6 +467,10 @@ impl App {
                     })?;
                 }
             }
+        }
+        for n in 0..out.len() {
+            let block = matches!((&out[n].kind, out.get(n + 1).map(|i| &i.kind)), (Kind::Game(_), Some(Kind::Game(_))));
+            out[n].gap = if block { -1.0 } else { extra_gap(&out[n].kind) };
         }
         self.items = out;
         self.wake();
@@ -729,6 +786,9 @@ impl App {
                 };
                 self.gfx.paint(&it.face, w, hh, s, |p| p.glyph(g, 0.0, 0.0, w, hh, 18.0, WHITE))
             }
+            Kind::Prefs => {
+                self.gfx.paint(&it.face, w, hh, s, |p| p.gear(w / 2.0, hh / 2.0, [0.80, 0.81, 0.83, 1.0]))
+            }
             Kind::Clock => {
                 let n = Local::now();
                 let day = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"][n.weekday().num_days_from_monday() as usize];
@@ -775,7 +835,7 @@ impl App {
         for i in &mut self.items {
             busy |= approach(&mut i.appear, if i.dying { 0.0 } else { 1.0 }, dt, 14.0);
             busy |= approach(&mut i.width, i.target, dt, 14.0);
-            let extra = extra_gap(&i.kind);
+            let extra = i.gap;
             cells.push((i.width * s * ease(i.appear), (GAP + extra) * s * ease(i.appear)));
         }
         self.items.retain(|i| {
@@ -791,7 +851,7 @@ impl App {
                 .items
                 .iter()
                 .map(|i| {
-                    let e = extra_gap(&i.kind);
+                    let e = i.gap;
                     (i.width * s * ease(i.appear), (GAP + e) * s * ease(i.appear))
                 })
                 .collect();
@@ -832,6 +892,7 @@ impl App {
         self.dock.place(dx.round(), top.round(), self.dock_rect.2.round(), dock_h.round())?;
         let mut x = PAD * s;
         let mut overflow = 0f32;
+        let mut drag_from: Option<f32> = None;
         for (idx, i) in self.items.iter_mut().enumerate() {
             let (w, k) = widths[idx];
             let is_icon = i.icon > 0.0;
@@ -852,9 +913,26 @@ impl App {
             } else {
                 (0.0, dock_h)
             };
+            // Deslizarse desde el sitio anterior, o seguir al ratón si se está arrastrando.
+            i.home = x;
+            if let Some(f) = i.from.take() {
+                i.shift = f - x;
+            }
+            busy |= approach(&mut i.shift, 0.0, dt, 16.0);
+            let (mut x_now, mut y) = (x + i.shift, y);
+            if let (Some(d), Some((mx, _))) = (&self.drag, self.mouse) {
+                if order_id(&i.kind) == Some(&d.id) {
+                    let first = *drag_from.get_or_insert(x);
+                    x_now = mx - dx - d.grab + (x - first);
+                    i.shift = x_now - x;
+                    if is_icon {
+                        y -= 7.0 * s;
+                    }
+                }
+            }
             overflow = overflow.max(-y);
             i.rect = (dx + x, top + y, w, hh);
-            i.layer.SetOffset(Vector3 { X: x, Y: y, Z: 0.0 })?;
+            i.layer.SetOffset(Vector3 { X: x_now, Y: y, Z: 0.0 })?;
             i.layer.SetOpacity(i.appear)?;
             // Mientras se despliega o recoge, el contenido se descubre sin deformarse.
             let resizing = (i.width - i.target).abs() > 0.5;
@@ -875,7 +953,7 @@ impl App {
                 i.face.SetSize(Vector2 { X: fw, Y: hh * ease(i.appear) })?;
                 i.dot.SetOffset(Vector3 { X: (w - 14.0 * s) / 2.0, Y: hh + 3.0 * s, Z: 0.0 })?;
             } else {
-                i.layer.SetOffset(Vector3 { X: x.round(), Y: 0.0, Z: 0.0 })?;
+                i.layer.SetOffset(Vector3 { X: x_now.round(), Y: 0.0, Z: 0.0 })?;
                 i.glow.SetOffset(Vector3 { X: -4.0 * s, Y: 6.0 * s, Z: 0.0 })?;
                 i.glow.SetOpacity(i.hover)?;
             }
@@ -907,9 +985,12 @@ impl App {
     }
 
     fn hovered(&self) -> Option<usize> {
+        if self.drag.is_some() {
+            return None;
+        }
         let (x, y) = self.mouse?;
         self.items.iter().position(|i| {
-            let g = (GAP + extra_gap(&i.kind)) * self.scale / 2.0;
+            let g = (GAP + i.gap) * self.scale / 2.0;
             let r = i.rect;
             i.kind != Kind::Sep && !i.dying && x >= r.0 - g && x < r.0 + r.2 + g && (y >= r.1 || y >= self.dock_rect.1)
         })
@@ -947,6 +1028,7 @@ impl App {
             Kind::Vol if !self.vol.present => "Sin salida de audio".into(),
             Kind::Vol if self.vol.muted => "Silenciado".into(),
             Kind::Vol => format!("Volumen: {:.0} %", self.vol.level * 100.0),
+            Kind::Prefs => "Preferencias de la barra".into(),
             _ => "Calendario y notificaciones".into(),
         }
     }
@@ -1131,12 +1213,9 @@ impl App {
     pub fn handle(&mut self, e: Event) -> Result<bool> {
         let input = self.input.0 as isize;
         match e {
-            Event::Move(w, x, y) if w == input => {
-                let oy = self.mon.bottom - (STAGE_H * self.scale) as i32;
-                self.mouse = Some((
-                    (self.input_rect.left - self.mon.left + x) as f32,
-                    (self.input_rect.top - oy + y) as f32,
-                ));
+            Event::Move(w, ..) if w == input => {
+                self.track_mouse();
+                self.drag_move()?;
                 self.wake();
             }
             Event::Move(_, x, y) => {
@@ -1148,6 +1227,7 @@ impl App {
                     }
                 }
             }
+            Event::Leave(w) if w == input && self.pressed.is_some() && self.left_down() => {}
             Event::Leave(w) if w == input => {
                 self.mouse = None;
                 self.pressed = None;
@@ -1161,12 +1241,21 @@ impl App {
                 }
             }
             Event::LeftDown(w) if w == input => {
+                self.track_mouse();
                 self.pressed = self.hovered().map(|i| self.items[i].kind.clone());
+                self.press_x = self.mouse.map_or(0.0, |m| m.0);
+            }
+            Event::LeftUp(w, ..) if w == input && self.drag.is_some() => self.drop_drag(),
+            Event::CaptureLost => {
+                if self.drag.is_some() {
+                    self.drop_drag();
+                }
             }
             Event::LeftUp(w, ..) if w == input => {
+                self.check_outside();
                 let k = self.hovered().map(|i| self.items[i].kind.clone());
                 if k.is_some() && k == self.pressed.take() {
-                    self.click(k.unwrap())?;
+                    return self.click(k.unwrap());
                 }
             }
             Event::LeftUp(_, x, y) => self.tray_click(x, y, Click::Left),
@@ -1235,6 +1324,92 @@ impl App {
             _ => {}
         }
         Ok(true)
+    }
+
+    fn left_down(&self) -> bool {
+        unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 }
+    }
+
+    /// Se pregunta la posición real: la ventana de entrada cambia de sitio durante las animaciones.
+    fn track_mouse(&mut self) {
+        let mut p = POINT::default();
+        if unsafe { GetCursorPos(&mut p) }.is_ok() {
+            let oy = self.mon.bottom - (STAGE_H * self.scale) as i32;
+            self.mouse = Some(((p.x - self.mon.left) as f32, (p.y - oy) as f32));
+        }
+    }
+
+    fn drag_move(&mut self) -> Result<()> {
+        let Some((mx, _)) = self.mouse else { return Ok(()) };
+        if self.drag.is_none() {
+            let far = (mx - self.press_x).abs() > 7.0 * self.scale;
+            let Some(id) = self.pressed.as_ref().filter(|_| far).and_then(order_id).map(String::from) else {
+                return Ok(());
+            };
+            // El zoom se retira al arrastrar: el punto de agarre se pasa al tamaño normal.
+            let mut block = self.items.iter().filter(|i| order_id(&i.kind) == Some(&id));
+            let Some(first) = block.next() else { return Ok(()) };
+            let end = block.last().unwrap_or(first).rect;
+            let wide = end.0 + end.2 - first.rect.0;
+            let part = ((self.press_x - first.rect.0) / wide.max(1.0)).clamp(0.0, 1.0);
+            let n = self.items.iter().filter(|i| order_id(&i.kind) == Some(&id)).count() as f32;
+            let base = (first.width * n + (n - 1.0) * (GAP + first.gap)) * self.scale;
+            for i in self.items.iter().filter(|i| order_id(&i.kind) == Some(&id)) {
+                let c = self.dock.visual.Children()?;
+                c.Remove(&i.layer)?;
+                c.InsertAtTop(&i.layer)?;
+            }
+            self.drag = Some(Drag { id, grab: part * base });
+        }
+        let Some(d) = &self.drag else { return Ok(()) };
+        // Centro de cada bloque según su sitio, no según la animación.
+        let dx = self.dock_rect.0;
+        let mut blocks: Vec<(String, f32, f32)> = vec![];
+        for i in self.items.iter().filter(|i| !i.dying) {
+            let Some(id) = order_id(&i.kind) else { continue };
+            let (a, b) = (dx + i.home, dx + i.home + i.width * self.scale);
+            match blocks.last_mut().filter(|l| l.0 == id) {
+                Some(l) => l.2 = b,
+                None => blocks.push((id.to_string(), a, b)),
+            }
+        }
+        let Some(at) = blocks.iter().position(|b| b.0 == d.id) else { return Ok(()) };
+        let me = blocks.remove(at);
+        let center = mx - d.grab + (me.2 - me.1) / 2.0;
+        let to = blocks.iter().filter(|b| (b.1 + b.2) / 2.0 < center).count();
+        if to != at {
+            blocks.insert(to, me);
+            for i in &mut self.items {
+                i.from = Some(i.home + i.shift);
+            }
+            self.cfg.order = blocks.into_iter().map(|b| b.0).collect();
+            self.sync_items()?;
+        }
+        Ok(())
+    }
+
+    fn drop_drag(&mut self) {
+        self.drag = None;
+        self.pressed = None;
+        // El orden de las fijadas se guarda también en su lista.
+        let order = self.cfg.order.clone();
+        let at = |p: &String| order.iter().position(|o| o.eq_ignore_ascii_case(p)).unwrap_or(usize::MAX);
+        self.cfg.pins.sort_by_key(at);
+        self.cfg.save();
+        self.cfg_time = crate::config::modified();
+        self.check_outside();
+    }
+
+    /// Con el botón pulsado se ignora la salida del ratón; al soltar hay que comprobarla.
+    fn check_outside(&mut self) {
+        self.track_mouse();
+        let mut p = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut p) };
+        let r = self.input_rect;
+        if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom {
+            self.mouse = None;
+        }
+        self.wake();
     }
 
     fn relayout(&mut self, mon: RECT, scale: f32) -> Result<()> {
@@ -1367,7 +1542,7 @@ impl App {
         )
     }
 
-    fn click(&mut self, k: Kind) -> Result<()> {
+    fn click(&mut self, k: Kind) -> Result<bool> {
         if !matches!(k, Kind::Tray | Kind::Usage) && self.pop.is_some() {
             self.close_popup();
         }
@@ -1410,9 +1585,10 @@ impl App {
             },
             Kind::Vol => wl::chord(&[VK_LWIN, VK_LCONTROL, VK_V]),
             Kind::Clock => wl::chord(&[VK_LWIN, VK_N]),
+            Kind::Prefs => return self.preferences(),
             Kind::Sep => {}
         }
-        Ok(())
+        Ok(true)
     }
 
     fn start_app(&mut self, key: &str) {
@@ -1448,8 +1624,19 @@ impl App {
     /// Menú nativo sobre el cursor. Un texto vacío es un separador; 0 = cancelado.
     fn menu(&mut self, entries: &[(u32, String)]) -> u32 {
         unsafe {
-            let Ok(m) = CreatePopupMenu() else { return 0 };
+            let Ok(root) = CreatePopupMenu() else { return 0 };
+            let mut m = root;
             for (id, t) in entries {
+                if let Some(name) = t.strip_prefix(SUB) {
+                    let Ok(sub) = CreatePopupMenu() else { continue };
+                    let _ = AppendMenuW(root, MF_POPUP, sub.0 as usize, &HSTRING::from(name));
+                    m = sub;
+                    continue;
+                }
+                if t == END {
+                    m = root;
+                    continue;
+                }
                 let _ = if t.is_empty() {
                     AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null())
                 } else {
@@ -1465,8 +1652,8 @@ impl App {
             let _ = SetForegroundWindow(self.input);
             let top = self.to_screen(0.0, self.dock_rect.1, 1.0, 1.0).top - (30.0 * self.scale) as i32;
             let f = TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_CENTERALIGN;
-            let r = TrackPopupMenu(m, f, p.x, top.min(p.y), None, self.input, None).0 as u32;
-            let _ = DestroyMenu(m);
+            let r = TrackPopupMenu(root, f, p.x, top.min(p.y), None, self.input, None).0 as u32;
+            let _ = DestroyMenu(root);
             if r == 0 {
                 let _ = SetForegroundWindow(before);
             }
@@ -1477,9 +1664,6 @@ impl App {
     }
 
     fn context_menu(&mut self, k: Option<Kind>) -> Result<bool> {
-        const QUIT: u32 = 900;
-        const AUTO: u32 = 901;
-        const CONF: u32 = 902;
         let mut e: Vec<(u32, String)> = vec![];
         match &k {
             Some(Kind::App(key)) => {
@@ -1493,10 +1677,6 @@ impl App {
                 let pinned = self.cfg.is_pinned(key);
                 e.push((1, if wins.is_empty() { "Abrir" } else { "Nueva ventana" }.into()));
                 e.push((2, if pinned { "Desanclar del dock" } else { "Anclar al dock" }.into()));
-                if pinned {
-                    e.push((4, "Mover a la izquierda".into()));
-                    e.push((5, "Mover a la derecha".into()));
-                }
                 if !wins.is_empty() {
                     e.push((3, if wins.len() > 1 { "Cerrar todas las ventanas" } else { "Cerrar ventana" }.into()));
                 }
@@ -1513,14 +1693,6 @@ impl App {
                         self.sync_items()?;
                     }
                     3 => wins.iter().for_each(|w| wl::close(h(w.hwnd))),
-                    c @ (4 | 5) => {
-                        if let Some(i) = self.cfg.pins.iter().position(|p| p.eq_ignore_ascii_case(key)) {
-                            let j = if c == 4 { i.saturating_sub(1) } else { (i + 1).min(self.cfg.pins.len() - 1) };
-                            self.cfg.pins.swap(i, j);
-                            self.cfg.save();
-                            self.sync_items()?;
-                        }
-                    }
                     c => {
                         if let Some(w) = wins.get(c as usize - 100) {
                             wl::activate(h(w.hwnd));
@@ -1544,11 +1716,12 @@ impl App {
                 return Ok(true);
             }
             Some(Kind::Game(id)) => {
-                let e = [(1, "Jugar".to_string()), (2, "Ver en la biblioteca".into()), (3, "Abrir Steam".into())];
+                let e = [(1, "Jugar".to_string()), (2, "Ver en la biblioteca".into()), (3, "Abrir Steam".into()), (9, "Quitar del dock".into())];
                 match self.menu(&e) {
                     1 => wl::open(&format!("steam://rungameid/{id}")),
                     2 => wl::open(&format!("steam://nav/games/details/{id}")),
                     3 => wl::open("steam://open/games"),
+                    9 => self.toggle_widget("steam")?,
                     _ => {}
                 }
                 return Ok(true);
@@ -1557,21 +1730,107 @@ impl App {
                 wl::chord(&[VK_LWIN, VK_X]);
                 return Ok(true);
             }
+            Some(Kind::Spotify) => {
+                if let Some(t) = &self.playing {
+                    e.push((1, if t.playing { "Pausar" } else { "Reproducir" }.into()));
+                    e.push((2, "Siguiente".into()));
+                    e.push((0, String::new()));
+                }
+                e.push((3, "Abrir Spotify".into()));
+                e.push((9, "Quitar del dock".into()));
+                match self.menu(&e) {
+                    1 => drop(self.commands.send(Command::Toggle)),
+                    2 => drop(self.commands.send(Command::Next)),
+                    3 => self.open_or_focus(Kind::Spotify, &crate::feeds::spotify_exe()),
+                    9 => self.toggle_widget("spotify")?,
+                    _ => {}
+                }
+            }
+            Some(Kind::YouTube) => {
+                e.push((1, "Abrir YouTube".into()));
+                e.push((2, "Suscripciones".into()));
+                e.push((3, "Ver más tarde".into()));
+                e.push((0, String::new()));
+                e.push((9, "Quitar del dock".into()));
+                match self.menu(&e) {
+                    1 => self.click_youtube(),
+                    2 => wl::open("https://www.youtube.com/feed/subscriptions"),
+                    3 => wl::open("https://www.youtube.com/playlist?list=WL"),
+                    9 => self.toggle_widget("youtube")?,
+                    _ => {}
+                }
+            }
+            Some(Kind::WhatsApp) => match self.menu(&[(1, "Abrir WhatsApp".into()), (9, "Quitar del dock".into())]) {
+                1 => self.open_or_focus(Kind::WhatsApp, WHATSAPP),
+                9 => self.toggle_widget("whatsapp")?,
+                _ => {}
+            },
+            Some(Kind::Net) => {
+                if self.menu(&[(1, "Configuración de red".into())]) == 1 {
+                    wl::open("ms-settings:network");
+                }
+            }
+            Some(Kind::Vol) => {
+                let mute = if self.vol.muted { "Activar sonido" } else { "Silenciar" };
+                e.push((1, mute.into()));
+                e.push((2, "Mezclador de volumen".into()));
+                e.push((3, "Configuración de sonido".into()));
+                match self.menu(&e) {
+                    1 => {
+                        self.vol = system::toggle_mute();
+                        self.sync_items()?;
+                    }
+                    2 => wl::open("ms-settings:apps-volume"),
+                    3 => wl::open("ms-settings:sound"),
+                    _ => {}
+                }
+            }
+            Some(Kind::Clock) => {
+                if self.menu(&[(1, "Ajustar fecha y hora".into())]) == 1 {
+                    wl::open("ms-settings:dateandtime");
+                }
+            }
+            Some(Kind::Prefs) => return self.preferences(),
             _ => {}
         }
+        Ok(true)
+    }
+
+    fn toggle_widget(&mut self, id: &str) -> Result<()> {
+        if self.cfg.widgets.iter().any(|w| w == id) {
+            self.cfg.widgets.retain(|w| w != id);
+        } else {
+            self.cfg.widgets.push(id.into());
+        }
+        self.cfg.save();
+        self.sync_items()
+    }
+
+    fn preferences(&mut self) -> Result<bool> {
+        const QUIT: u32 = 900;
+        const AUTO: u32 = 901;
+        const CONF: u32 = 902;
+        let mark = |on: bool| if on { "\u{1}" } else { "" };
+        let mut e: Vec<(u32, String)> = vec![(0, format!("{SUB}Tamaño"))];
         let now = (self.cfg.size * 100.0).round() as u32;
         for (i, s) in SIZES.iter().enumerate() {
-            e.push((200 + i as u32, format!("{}Tamaño: {s} %", if *s == now { "\u{1}" } else { "" })));
+            e.push((200 + i as u32, format!("{}{s} %", mark(*s == now))));
         }
-        e.push((0, String::new()));
+        e.push((0, END.into()));
+        e.push((0, format!("{SUB}Icono de Inicio")));
         for (i, (id, name)) in START_ICONS.iter().enumerate() {
-            let on = if *id == self.cfg.start_icon { "\u{1}" } else { "" };
-            e.push((300 + i as u32, format!("{on}Icono de Inicio: {name}")));
+            e.push((300 + i as u32, format!("{}{name}", mark(*id == self.cfg.start_icon))));
         }
+        e.push((0, END.into()));
+        e.push((0, format!("{SUB}Widgets")));
+        for (i, (id, name)) in WIDGETS.iter().enumerate() {
+            e.push((400 + i as u32, format!("{}{name}", mark(self.cfg.widgets.iter().any(|w| w == id)))));
+        }
+        e.push((0, END.into()));
         e.push((0, String::new()));
         let auto = crate::autostart();
-        e.push((AUTO, format!("{}Iniciar con Windows", if auto { "\u{1}" } else { "" })));
-        e.push((CONF, "Abrir la configuración".into()));
+        e.push((AUTO, format!("{}Iniciar con Windows", mark(auto))));
+        e.push((CONF, "Editar el archivo de configuración".into()));
         e.push((0, String::new()));
         e.push((QUIT, "Salir de Vitral".into()));
         match self.menu(&e) {
@@ -1593,6 +1852,7 @@ impl App {
                 self.cfg.save();
                 self.sync_items()?;
             }
+            c @ 400..=499 => self.toggle_widget(WIDGETS[c as usize - 400].0)?,
             QUIT => return Ok(false),
             _ => {}
         }

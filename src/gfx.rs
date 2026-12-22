@@ -213,6 +213,50 @@ impl Painter<'_> {
         }
     }
 
+    /// Engranaje de línea con una V, al estilo de los iconos de red y volumen de Windows.
+    pub fn gear(&self, cx: f32, cy: f32, c: Rgba) {
+        const TEETH: usize = 8;
+        let step = std::f32::consts::TAU / TEETH as f32;
+        let mut p = vec![];
+        for i in 0..TEETH {
+            let a = i as f32 * step - std::f32::consts::FRAC_PI_2;
+            for (r, d) in [(6.6, -0.30), (8.7, -0.19), (8.7, 0.19), (6.6, 0.30)] {
+                let t = a + d * step;
+                p.push(Vector2 { X: cx + r * t.cos(), Y: cy + r * t.sin() });
+            }
+        }
+        self.polyline(&p, true, 1.25, c);
+        let v = |x: f32, y: f32| Vector2 { X: cx + x, Y: cy + y };
+        self.polyline(&[v(-2.7, -2.5), v(0.0, 3.0), v(2.7, -2.5)], false, 1.35, c);
+    }
+
+    fn polyline(&self, p: &[Vector2], closed: bool, width: f32, c: Rgba) {
+        let draw = || -> Result<()> {
+            unsafe {
+                let f = self.dc.GetFactory()?;
+                let g = f.CreatePathGeometry()?;
+                let k = g.Open()?;
+                k.BeginFigure(p[0], D2D1_FIGURE_BEGIN_HOLLOW);
+                k.AddLines(&p[1..]);
+                k.EndFigure(if closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+                k.Close()?;
+                let round = D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_ROUND,
+                    miterLimit: 1.0,
+                    ..Default::default()
+                };
+                let style = f.CreateStrokeStyle(&round, None)?;
+                if let Some(b) = self.brush(c) {
+                    self.dc.DrawGeometry(&g, &b, width, &style);
+                }
+                Ok(())
+            }
+        };
+        let _ = draw();
+    }
+
     /// Triángulo de «reproducir» centrado en (cx, cy).
     pub fn play(&self, cx: f32, cy: f32, s: f32, c: Rgba) {
         unsafe {

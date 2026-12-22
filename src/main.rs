@@ -80,12 +80,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             push(Event::Move(id, x, y));
         }
         WM_MOUSELEAVE => push(Event::Leave(id)),
-        WM_LBUTTONDOWN => push(Event::LeftDown(id)),
+        WM_LBUTTONDOWN => {
+            // Para seguir recibiendo el ratón si se arrastra fuera del dock.
+            SetCapture(hwnd);
+            push(Event::LeftDown(id));
+        }
         WM_LBUTTONDBLCLK => {
             push(Event::LeftDown(id));
             push(Event::Double(id, x, y));
         }
-        WM_LBUTTONUP => push(Event::LeftUp(id, x, y)),
+        WM_LBUTTONUP => {
+            push(Event::LeftUp(id, x, y));
+            let _ = ReleaseCapture();
+        }
+        WM_CAPTURECHANGED => push(Event::CaptureLost),
         WM_RBUTTONUP => push(Event::RightUp(id, x, y)),
         WM_MBUTTONUP => push(Event::MiddleUp(id)),
         WM_MOUSEWHEEL => push(Event::Wheel(id, (wp.0 >> 16) as i16 as i32)),

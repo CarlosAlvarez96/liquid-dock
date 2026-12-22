@@ -18,11 +18,13 @@ pub struct Config {
     pub hide_taskbar: bool,
     /// Widgets tras las apps, en orden: "spotify", "youtube", "whatsapp", "steam".
     pub widgets: Vec<String>,
+    /// Orden de apps y widgets, tal como se dejaron al arrastrarlos.
+    pub order: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, hide_taskbar: true, widgets: ["spotify", "youtube", "whatsapp", "steam"].map(String::from).to_vec() }
+        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, hide_taskbar: true, widgets: ["spotify", "youtube", "whatsapp", "steam"].map(String::from).to_vec(), order: vec![] }
     }
 }
 
