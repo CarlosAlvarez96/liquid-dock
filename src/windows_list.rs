@@ -1,0 +1,365 @@
+//! Ventanas abiertas, identidad de las apps, iconos y lanzamiento.
+use std::ffi::c_void;
+use windows::core::{Interface, BOOL, HSTRING, PWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_FileDescription};
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
+use windows::Win32::System::Diagnostics::ToolHelp::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Win {
+    pub hwnd: isize,
+    pub key: String,
+    pub title: String,
+    pub pid: u32,
+}
+
+pub fn h(v: isize) -> HWND {
+    HWND(v as *mut c_void)
+}
+
+/// Mapa de bits BGRA premultiplicado.
+#[derive(Clone)]
+pub struct Pixels {
+    pub w: u32,
+    pub h: u32,
+    pub data: Vec<u8>,
+}
+
+pub fn class_name(hwnd: HWND) -> String {
+    let mut b = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, &mut b) };
+    String::from_utf16_lossy(&b[..n as usize])
+}
+
+pub fn window_pid(hwnd: HWND) -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid
+}
+
+pub fn process_alive(pid: u32) -> bool {
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut code = 0;
+        let ok = GetExitCodeProcess(p, &mut code).is_ok() && code == 259;
+        let _ = CloseHandle(p);
+        ok
+    }
+}
+
+fn window_aumid(hwnd: HWND) -> Option<String> {
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
+        let v = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+        let s = v.to_string();
+        (!s.is_empty()).then_some(s)
+    }
+}
+
+fn process_identity(pid: u32) -> (Option<String>, Option<String>) {
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return (None, None) };
+        let mut b = [0u16; 1024];
+        let mut n = b.len() as u32;
+        let aumid = (GetApplicationUserModelId(p, &mut n, Some(PWSTR(b.as_mut_ptr()))) == ERROR_SUCCESS && n > 1)
+            .then(|| String::from_utf16_lossy(&b[..n as usize - 1]));
+        let mut n = b.len() as u32;
+        let exe = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n)
+            .is_ok()
+            .then(|| String::from_utf16_lossy(&b[..n as usize]));
+        let _ = CloseHandle(p);
+        (aumid, exe)
+    }
+}
+
+/// Las apps empaquetadas y las webs instaladas se identifican por AUMID; el resto, por su .exe.
+fn app_key(hwnd: HWND, pid: u32) -> Option<String> {
+    let w = window_aumid(hwnd);
+    if let Some(a) = w.filter(|a| a.contains('!') || a.contains("_crx_")) {
+        return Some(a);
+    }
+    let (aumid, exe) = process_identity(pid);
+    aumid.or(exe)
+}
+
+pub fn is_cloaked(hwnd: HWND) -> bool {
+    let mut c = 0u32;
+    unsafe {
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut c as *mut _ as *mut c_void, 4);
+    }
+    c != 0
+}
+
+pub fn title(hwnd: HWND) -> String {
+    let mut b = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd, &mut b) };
+    String::from_utf16_lossy(&b[..n as usize])
+}
+
+/// Ventanas que saldrían en la barra de tareas, de delante hacia atrás.
+pub fn list() -> Vec<Win> {
+    unsafe extern "system" fn cb(hwnd: HWND, l: LPARAM) -> BOOL {
+        (*(l.0 as *mut Vec<HWND>)).push(hwnd);
+        true.into()
+    }
+    let mut all: Vec<HWND> = vec![];
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut all as *mut _ as isize));
+    }
+    let me = std::process::id();
+    all.into_iter()
+        .filter_map(|w| unsafe {
+            if !IsWindowVisible(w).as_bool() {
+                return None;
+            }
+            let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32;
+            let app = ex & WS_EX_APPWINDOW.0 != 0;
+            let owned = GetWindow(w, GW_OWNER).is_ok_and(|o| !o.is_invalid());
+            if !app && (owned || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0) {
+                return None;
+            }
+            let t = title(w);
+            if t.is_empty() || is_cloaked(w) {
+                return None;
+            }
+            if matches!(class_name(w).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Windows.UI.Core.CoreWindow") {
+                return None;
+            }
+            let pid = window_pid(w);
+            if pid == me {
+                return None;
+            }
+            Some(Win { hwnd: w.0 as isize, key: app_key(w, pid)?, title: t, pid })
+        })
+        .collect()
+}
+
+pub fn is_path(key: &str) -> bool {
+    key.contains(":\\") || key.starts_with("\\\\")
+}
+
+fn shell_item(key: &str) -> Option<IShellItem2> {
+    let p = if is_path(key) { key.to_string() } else { format!("shell:AppsFolder\\{key}") };
+    unsafe { SHCreateItemFromParsingName(&HSTRING::from(p), None::<&IBindCtx>).ok() }
+}
+
+unsafe fn take(p: PWSTR) -> Option<String> {
+    let s = p.to_string().ok();
+    CoTaskMemFree(Some(p.0 as *const c_void));
+    s.filter(|s| !s.trim().is_empty())
+}
+
+pub fn app_name(key: &str) -> String {
+    unsafe {
+        if let Some(i) = shell_item(key) {
+            if is_path(key) {
+                if let Some(s) = i.GetString(&PKEY_FileDescription).ok().and_then(|p| take(p)) {
+                    return s;
+                }
+            }
+            if let Some(s) = i.GetDisplayName(SIGDN_NORMALDISPLAY).ok().and_then(|p| take(p)) {
+                return s.trim_end_matches(".exe").to_string();
+            }
+        }
+    }
+    key.rsplit('\\').next().unwrap_or(key).trim_end_matches(".exe").to_string()
+}
+
+pub fn app_icon(key: &str, size: i32) -> Option<Pixels> {
+    unsafe {
+        let f: IShellItemImageFactory = shell_item(key)?.cast().ok()?;
+        let bmp = f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT).ok()?;
+        let p = bitmap_pixels(bmp);
+        let _ = DeleteObject(bmp.into());
+        p
+    }
+}
+
+fn header(w: i32, h: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+unsafe fn bitmap_pixels(bmp: HBITMAP) -> Option<Pixels> {
+    let mut b = BITMAP::default();
+    if GetObjectW(bmp.into(), size_of::<BITMAP>() as i32, Some(&mut b as *mut _ as *mut c_void)) == 0 {
+        return None;
+    }
+    let (w, hh) = (b.bmWidth, b.bmHeight.abs());
+    let mut data = vec![0u8; (w * hh * 4) as usize];
+    let mut bi = header(w, hh);
+    let dc = GetDC(None);
+    let n = GetDIBits(dc, bmp, 0, hh as u32, Some(data.as_mut_ptr() as *mut c_void), &mut bi, DIB_RGB_COLORS);
+    ReleaseDC(None, dc);
+    if n == 0 {
+        return None;
+    }
+    if data.chunks_exact(4).all(|p| p[3] == 0) {
+        data.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+    } else if data.chunks_exact(4).any(|p| p[..3].iter().any(|c| *c > p[3])) {
+        for p in data.chunks_exact_mut(4) {
+            for i in 0..3 {
+                p[i] = (p[i] as u32 * p[3] as u32 / 255) as u8;
+            }
+        }
+    }
+    Some(Pixels { w: w as u32, h: hh as u32, data })
+}
+
+/// Dibuja un HICON sobre negro y sobre blanco para deducir su transparencia, tenga canal alfa o no.
+pub fn icon_pixels(icon: HICON, size: i32) -> Option<Pixels> {
+    unsafe {
+        let screen = GetDC(None);
+        let dc = CreateCompatibleDC(Some(screen));
+        ReleaseDC(None, screen);
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let bmp = CreateDIBSection(Some(dc), &header(size, size), DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        let old = SelectObject(dc, bmp.into());
+        let n = (size * size * 4) as usize;
+        let draw = |bg: u8| {
+            std::ptr::write_bytes(bits as *mut u8, bg, n);
+            let ok = DrawIconEx(dc, 0, 0, icon, size, size, 0, None, DI_NORMAL).is_ok();
+            let _ = GdiFlush();
+            ok.then(|| std::slice::from_raw_parts(bits as *const u8, n).to_vec())
+        };
+        let r = draw(0).zip(draw(255));
+        SelectObject(dc, old);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(dc);
+        let (mut b, w) = r?;
+        for (p, q) in b.chunks_exact_mut(4).zip(w.chunks_exact(4)) {
+            let a = (0..3).map(|i| 255 - q[i].saturating_sub(p[i])).max().unwrap_or(0);
+            p[3] = a;
+            for c in &mut p[..3] {
+                *c = (*c).min(a);
+            }
+        }
+        Some(Pixels { w: size as u32, h: size as u32, data: b })
+    }
+}
+
+pub fn launch(key: &str) {
+    if is_path(key) {
+        open(key);
+    } else {
+        open(&format!("shell:AppsFolder\\{key}"));
+    }
+}
+
+pub fn open(target: &str) {
+    let dir = HSTRING::from(crate::config::home().as_os_str());
+    unsafe {
+        ShellExecuteW(None, windows::core::w!("open"), &HSTRING::from(target), None, &dir, SW_SHOWNORMAL);
+    }
+}
+
+pub fn activate(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        }
+        if !SetForegroundWindow(hwnd).as_bool() {
+            SwitchToThisWindow(hwnd, true);
+        }
+    }
+}
+
+pub fn minimize(hwnd: HWND) {
+    unsafe {
+        let _ = ShowWindowAsync(hwnd, SW_MINIMIZE);
+    }
+}
+
+pub fn close(hwnd: HWND) {
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+    }
+}
+
+/// Busca la ventana que contiene un proceso de consola subiendo por sus procesos padre.
+pub fn host_window(mut pid: u32, wins: &[Win]) -> Option<HWND> {
+    let mut parents = std::collections::HashMap::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(snap, &mut e).is_ok();
+        while ok {
+            parents.insert(e.th32ProcessID, e.th32ParentProcessID);
+            ok = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    for _ in 0..8 {
+        if let Some(w) = wins.iter().find(|w| w.pid == pid) {
+            // Si se lanzó desde el Explorador no hay terminal que enfocar.
+            return (!w.key.to_lowercase().ends_with("\\explorer.exe")).then(|| h(w.hwnd));
+        }
+        pid = *parents.get(&pid)?;
+    }
+    None
+}
+
+/// Pulsa una combinación de teclas (p. ej. Win+N).
+pub fn chord(keys: &[VIRTUAL_KEY]) {
+    let key = |k: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: k,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                ..Default::default()
+            },
+        },
+    };
+    let seq: Vec<INPUT> =
+        keys.iter().map(|k| key(*k, false)).chain(keys.iter().rev().map(|k| key(*k, true))).collect();
+    unsafe {
+        SendInput(&seq, size_of::<INPUT>() as i32);
+    }
+}
+
+/// Apps ancladas en la barra de tareas, para la primera ejecución.
+pub fn taskbar_pins() -> Vec<String> {
+    let dir = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default())
+        .join("Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar");
+    let windir = std::env::var("WINDIR").unwrap_or("C:\\Windows".into());
+    let mut out = vec![format!("{windir}\\explorer.exe")];
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if let Some(t) = link_target(&e.path()) {
+            if std::path::Path::new(&t).is_file() && !out.iter().any(|o| o.eq_ignore_ascii_case(&t)) {
+                out.push(t);
+            }
+        }
+    }
+    out
+}
+
+fn link_target(p: &std::path::Path) -> Option<String> {
+    use windows::Win32::System::Com::*;
+    unsafe {
+        let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        l.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(p.as_os_str()), STGM_READ).ok()?;
+        let mut b = [0u16; 1024];
+        l.GetPath(&mut b, std::ptr::null_mut(), 0).ok()?;
+        let n = b.iter().position(|c| *c == 0)?;
+        (n > 0).then(|| String::from_utf16_lossy(&b[..n]))
+    }
+}
