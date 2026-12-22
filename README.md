@@ -4,6 +4,7 @@
 
 **Un dock de cristal para Windows 11, con tus apps, tu música, tus mensajes y tu Claude Code.**
 
+![Beta](https://img.shields.io/badge/estado-beta-F5A623)
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
 ![Rust](https://img.shields.io/badge/Rust-nativo-B7410E)
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3DA639)
@@ -27,22 +28,36 @@ En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un nú
 | **Spotify** | Un icono que se despliega con portada, progreso y controles cuando hay música. |
 | **WhatsApp** | Carrusel de mensajes pendientes. El texto solo aparece al pasar el ratón. |
 | **Steam** | Tus tres últimos juegos, a un clic. |
-| **Centro de control** | Iconos de la bandeja, red, volumen, calendario y notificaciones. |
+| **Centro de control** | Iconos de la bandeja, red, volumen, batería, calendario y notificaciones. |
 | **No molesta al jugar** | Desaparece con cualquier aplicación a pantalla completa. |
 
 ![Zoom de los iconos](docs/zoom.png)
 
 ## Instalación
 
-1. Descarga `vitral-windows-x64.zip` desde [Releases](../../releases/latest) y descomprímelo donde quieras.
-2. Abre `vitral.exe`. La primera vez copia las apps que tengas ancladas en la barra de tareas.
-3. Engranaje, junto al volumen → **Iniciar con Windows**, si quieres que arranque solo.
+### [⬇ Descargar Vitral](https://github.com/CarlosAlvarez96/vitral/releases/latest/download/Instalar-Vitral.exe)
 
-El ejecutable no está firmado, así que SmartScreen mostrará un aviso. Si prefieres no fiarte, compílalo tú:
-son dos órdenes, más abajo.
+1. Abre el archivo descargado, `Instalar-Vitral.exe`.
+2. Si Windows dice que **protegió tu PC**, pulsa **Más información** y luego **Ejecutar de todas formas**.
+   Sale porque el programa no está firmado, algo que cuesta dinero.
+3. Pulsa **Siguiente** hasta terminar. No pide contraseña de administrador.
 
-> **¿Y si algo va mal?** Un proceso vigilante devuelve la barra de Windows si el dock se cierra de golpe.
-> Si aun así no vuelve, ejecuta `vitral.exe --restore`.
+> **Vitral está en beta.** Se ha probado en muy pocos equipos y puede tener fallos. Si encuentras uno,
+> [cuéntalo aquí](https://github.com/CarlosAlvarez96/vitral/issues).
+
+Necesitas Windows 11. Vitral copia las apps que tengas ancladas en la barra de tareas y activa solo los widgets
+de las apps que tengas instaladas.
+
+**¿Quieres volver a la barra de siempre?** Pulsa el engranaje, junto al reloj, y **Salir de Vitral**.
+Para quitarlo del todo, vuelve a abrir el instalador y elige **Desinstalar Vitral**, o ve a Configuración → Aplicaciones → Aplicaciones instaladas → Vitral → Desinstalar.
+
+**¿Ya lo tienes y hay versión nueva?** Abre el instalador nuevo: detecta la anterior, la quita y conserva tus ajustes.
+
+**¿No aparece la barra de Windows?** Un proceso vigilante la devuelve si Vitral se cierra de golpe. Si aun así
+falta, abre Vitral desde el menú Inicio (tecla Windows) y sal desde el engranaje.
+
+**¿Windows lo bloquea sin dejarte continuar?** Es el Control inteligente de aplicaciones, que no admite programas
+sin firmar. En ese equipo no podrás usar Vitral; no recomendamos desactivarlo solo por esto.
 
 ## Uso
 
@@ -56,10 +71,13 @@ son dos órdenes, más abajo.
 | WhatsApp | Abrir | Quitar | Rueda: cambiar de mensaje |
 | Juego | Jugar | Biblioteca, abrir Steam, quitar | |
 | Volumen | Salidas de sonido | Silenciar, mezclador, ajustes | Rueda: subir o bajar. Clic central: silenciar |
+| Batería | Ajustes de energía | Ajustes de energía | |
 | Engranaje | Preferencias: tamaño, icono de Inicio, widgets, salir | Lo mismo | |
 | Reloj | Calendario | Ajustar fecha y hora | |
 
 Arrastra apps y widgets para ordenarlos como quieras.
+
+En el engranaje → Widgets eliges cuáles se ven. Los de apps que no tienes salen en gris.
 
 ### Límites del plan de Claude
 
@@ -67,8 +85,10 @@ Claude Code los entrega a su línea de estado. Para que Vitral los vea, añade e
 (con barras `/`):
 
 ```json
-"statusLine": { "type": "command", "command": "C:/ruta/a/vitral.exe --statusline" }
+"statusLine": { "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/Vitral/vitral.exe --statusline" }
 ```
+
+Si desinstalas Vitral, quita también esa línea.
 
 ## Configuración
 
@@ -81,7 +101,7 @@ Claude Code los entrega a su línea de estado. Para que Vitral los vea, añade e
 | `zoom` | `1.55` | Aumento al pasar el ratón (`1` lo desactiva) |
 | `tint` | `0.22` | Oscuridad del cristal, de `0` a `1` |
 | `start_icon` | `"azul"` | También `"loseta"` o `"puntos"` |
-| `widgets` | `["spotify", "youtube", "whatsapp", "steam"]` | Cuáles se muestran |
+| `hidden` | `[]` | Widgets que has quitado: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
 | `order` | | Orden de apps y widgets; se guarda al arrastrarlos |
 | `pins` | | Rutas de `.exe` o identificadores de app |
 | `hide_taskbar` | `true` | Ocultar la barra de Windows (requiere reiniciar el dock) |
@@ -99,6 +119,7 @@ Claude Code los entrega a su línea de estado. Para que Vitral los vea, añade e
 - El dock aparece solo en el monitor principal; la barra de Windows se oculta en todos.
 - Los chats de WhatsApp silenciados no generan notificación, así que no salen.
 - No está probado con sistemas anti-cheat.
+- El indicador de batería solo sale en equipos con batería.
 - Usa algunos comportamientos de Windows sin documentar (la bandeja, los menús oscuros) que una actualización
   podría cambiar.
 
@@ -110,6 +131,8 @@ Necesitas [Rust](https://rustup.rs) y las Build Tools de Visual Studio (C++ y SD
 cargo build --release
 target\release\vitral.exe
 ```
+
+El instalador se genera con [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\vitral.iss`.
 
 Para probar sin ocultar la barra: `vitral.exe --keep-taskbar`. Para hacer capturas con datos inventados:
 `vitral.exe --demo`.

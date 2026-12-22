@@ -152,6 +152,10 @@ fn shell_item(key: &str) -> Option<IShellItem2> {
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(p), None::<&IBindCtx>).ok() }
 }
 
+pub fn app_exists(aumid: &str) -> bool {
+    shell_item(aumid).is_some()
+}
+
 unsafe fn take(p: PWSTR) -> Option<String> {
     let s = p.to_string().ok();
     CoTaskMemFree(Some(p.0 as *const c_void));
@@ -181,6 +185,18 @@ pub fn app_icon(key: &str, size: i32) -> Option<Pixels> {
         let p = bitmap_pixels(bmp);
         let _ = DeleteObject(bmp.into());
         p
+    }
+}
+
+/// Icono que la propia ventana anuncia; el del archivo es genérico si no es un .exe (p. ej. instaladores).
+pub fn window_icon(hwnd: HWND, size: i32) -> Option<Pixels> {
+    unsafe {
+        let mut r = 0usize;
+        SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(ICON_BIG as usize), LPARAM(0), SMTO_ABORTIFHUNG, 100, Some(&mut r));
+        if r == 0 {
+            r = GetClassLongPtrW(hwnd, GCLP_HICON);
+        }
+        if r == 0 { None } else { icon_pixels(HICON(r as *mut c_void), size) }
     }
 }
 

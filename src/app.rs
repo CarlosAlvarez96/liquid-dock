@@ -1,9 +1,9 @@
 //! Contenido del dock, disposición, animación e interacción.
 use crate::claude::{self, Limit, Session, Snapshot};
 use crate::config::Config;
-use crate::feeds::{Command, Game, Message, Track, WHATSAPP};
+use crate::feeds::{Command, Game, Installed, Message, Track, WHATSAPP};
 use crate::gfx::*;
-use crate::system::{self, Net, Volume};
+use crate::system::{self, Battery, Net, Volume};
 use crate::tray::{self, Click, TrayIcon};
 use crate::windows_list::{self as wl, h, Win};
 use crate::{taskbar, Shared};
@@ -61,6 +61,7 @@ enum Kind {
     Tray,
     Net,
     Vol,
+    Battery,
     Prefs,
     Clock,
 }
@@ -138,6 +139,8 @@ pub struct App {
     claude: Snapshot,
     net: Net,
     vol: Volume,
+    battery: Option<Battery>,
+    installed: Installed,
     mouse: Option<(f32, f32)>,
     mx: f32,
     zoom: f32,
@@ -236,8 +239,9 @@ fn panes(p: &Painter, big: f32, side: f32, gap: f32, radius: f32, c: [Rgba; 4]) 
 /// Marcas de `menu` para abrir y cerrar un submenú.
 const SUB: char = '\u{2}';
 const END: &str = "\u{3}";
-const WIDGETS: [(&str, &str); 4] =
-    [("spotify", "Spotify"), ("youtube", "YouTube"), ("whatsapp", "WhatsApp"), ("steam", "Steam")];
+const OFF: char = '\u{4}';
+const WIDGETS: [(&str, &str); 5] =
+    [("claude", "Claude Code"), ("spotify", "Spotify"), ("youtube", "YouTube"), ("whatsapp", "WhatsApp"), ("steam", "Steam")];
 const SIZES: [u32; 6] = [60, 70, 80, 90, 100, 120];
 const START_ICONS: [(&str, &str); 3] = [("azul", "Azul"), ("loseta", "Loseta de cristal"), ("puntos", "Puntos")];
 
@@ -249,7 +253,13 @@ impl App {
         let dock = Glass::new(&gfx, &gfx.root, 20.0 * scale, scale, cfg.tint)?;
         let tip = gfx.sprite(&gfx.root)?;
         tip.SetOpacity(0.0)?;
+        let (battery, installed) = {
+            let d = shared.lock().unwrap();
+            (d.battery, d.installed)
+        };
         let mut a = Self {
+            battery,
+            installed,
             cfg, gfx, shared, stage, input, pop_input, mon, scale, dock, tip,
             items: vec![],
             tip_for: None,
@@ -330,6 +340,7 @@ impl App {
     fn desired(&self) -> Vec<(Kind, f32, String)> {
         let icon = self.cfg.icon_size;
         let mut v = vec![];
+        if self.shown("claude") {
         let s = self.claude.sessions.first();
         let sig = s.map(|s| format!("{}|{}|{}|{:?}", s.title, claude::ago(s.modified), s.busy, s.pid));
         v.push((Kind::Session, 184.0, sig.unwrap_or_default()));
@@ -340,6 +351,7 @@ impl App {
             format!("{}|{}|{:?}|{:?}", c.today.fresh(), c.week.fresh(), c.five_hour, c.seven_day),
         ));
         v.push((Kind::Sep, 1.0, String::new()));
+        }
         v.push((Kind::Start, icon, self.cfg.start_icon.clone()));
         let mut keys: Vec<String> = self.cfg.pins.clone();
         // Lista por orden de apertura estable: primero las que ya estaban en el dock.
@@ -381,6 +393,9 @@ impl App {
         v.push((Kind::Tray, 28.0, format!("{}", self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Tray && !p.closing))));
         v.push((Kind::Net, 30.0, format!("{:?}", self.net)));
         v.push((Kind::Vol, 30.0, format!("{:?}", self.vol)));
+        if let Some(b) = self.battery {
+            v.push((Kind::Battery, 30.0, format!("{b:?}")));
+        }
         v.push((Kind::Prefs, 30.0, String::new()));
         v.push((Kind::Clock, 82.0, Local::now().format("%d%H%M").to_string()));
         v
@@ -445,7 +460,7 @@ impl App {
             out.push(d);
         }
         for i in &mut out {
-            let exe = crate::feeds::spotify_exe();
+            let exe = crate::feeds::spotify();
             let key = match &i.kind {
                 Kind::App(k) => Some(k.as_str()),
                 Kind::Spotify => Some(exe.as_str()),
@@ -487,7 +502,10 @@ impl App {
 
     fn draw_app_icon(&self, it: &Item, key: &str) -> Result<()> {
         let big = self.cfg.icon_size * self.cfg.zoom;
-        let px = wl::app_icon(key, (big * self.scale).ceil() as i32);
+        let size = (big * self.scale).ceil() as i32;
+        let odd = wl::is_path(key) && !key.to_lowercase().ends_with(".exe");
+        let own = self.wins.iter().find(|w| odd && w.key.eq_ignore_ascii_case(key));
+        let px = own.and_then(|w| wl::window_icon(wl::h(w.hwnd), size)).or_else(|| wl::app_icon(key, size));
         self.gfx.paint(&it.face, big, big, self.scale, |p| match &px {
             Some(i) => {
                 let f = (big / i.w as f32).min(big / i.h as f32);
@@ -513,8 +531,8 @@ impl App {
             None => (Kind::Spotify, icon, "icono".into()),
         };
         let mut v = vec![];
-        for w in &self.cfg.widgets {
-            match w.as_str() {
+        for (w, _) in WIDGETS.iter().filter(|w| self.shown(w.0)) {
+            match *w {
                 "spotify" => v.push(spotify()),
                 "youtube" => v.push((Kind::YouTube, icon, String::new())),
                 "whatsapp" if self.messages.is_empty() => v.push((Kind::WhatsApp, icon, "icono".into())),
@@ -532,11 +550,25 @@ impl App {
         v
     }
 
+    fn has_app(&self, widget: &str) -> bool {
+        match widget {
+            "claude" => self.installed.claude,
+            "spotify" => self.installed.spotify,
+            "whatsapp" => self.installed.whatsapp,
+            "steam" => self.installed.steam,
+            _ => true,
+        }
+    }
+
+    /// Un widget sale si su app está instalada y el usuario no lo ha quitado.
+    fn shown(&self, widget: &str) -> bool {
+        self.has_app(widget) && !self.cfg.hidden.iter().any(|h| h == widget)
+    }
+
     /// Las apps que ya tienen widget no se repiten entre los iconos.
     fn has_widget(&self, key: &str) -> bool {
-        let on = |n: &str| self.cfg.widgets.iter().any(|w| w == n);
-        (on("spotify") && key.eq_ignore_ascii_case(&crate::feeds::spotify_exe()))
-            || (on("whatsapp") && key.eq_ignore_ascii_case(WHATSAPP))
+        (self.shown("spotify") && key.eq_ignore_ascii_case(&crate::feeds::spotify()))
+            || (self.shown("whatsapp") && key.eq_ignore_ascii_case(WHATSAPP))
     }
 
     fn icon_height(&self, k: &Kind, width: f32) -> f32 {
@@ -578,7 +610,7 @@ impl App {
             let _ = self.commands.send(if x > MEDIA_W - 28.0 { Command::Next } else { Command::Toggle });
             return;
         }
-        self.open_or_focus(Kind::Spotify, &crate::feeds::spotify_exe());
+        self.open_or_focus(Kind::Spotify, &crate::feeds::spotify());
     }
 
     /// Va a la ventana que ya tiene YouTube delante, o lo abre en el navegador.
@@ -633,7 +665,7 @@ impl App {
                     }
                 })
             }
-            Kind::Spotify if it.icon > 0.0 => self.draw_app_icon(it, &crate::feeds::spotify_exe()),
+            Kind::Spotify if it.icon > 0.0 => self.draw_app_icon(it, &crate::feeds::spotify()),
             Kind::YouTube => {
                 let big = self.cfg.icon_size * self.cfg.zoom;
                 self.gfx.paint(&it.face, big, big, s, |p| {
@@ -785,6 +817,20 @@ impl App {
                     _ => "\u{E995}",
                 };
                 self.gfx.paint(&it.face, w, hh, s, |p| p.glyph(g, 0.0, 0.0, w, hh, 18.0, WHITE))
+            }
+            Kind::Battery => {
+                let Some(b) = self.battery else { return Ok(()) };
+                let level = (b.percent as u32 + 5) / 10;
+                let code = match (b.charging, level) {
+                    (false, 10) => 0xE83F,
+                    (false, l) => 0xE850 + l,
+                    (true, 10) => 0xEA93,
+                    (true, 9) => 0xE83E,
+                    (true, l) => 0xE85A + l,
+                };
+                let g = char::from_u32(code).unwrap_or_default().to_string();
+                let c = if !b.charging && b.percent <= 15 { RED } else { WHITE };
+                self.gfx.paint(&it.face, w, hh, s, |p| p.glyph(&g, 0.0, 0.0, w, hh, 19.0, c))
             }
             Kind::Prefs => {
                 self.gfx.paint(&it.face, w, hh, s, |p| p.gear(w / 2.0, hh / 2.0, [0.80, 0.81, 0.83, 1.0]))
@@ -1028,6 +1074,9 @@ impl App {
             Kind::Vol if !self.vol.present => "Sin salida de audio".into(),
             Kind::Vol if self.vol.muted => "Silenciado".into(),
             Kind::Vol => format!("Volumen: {:.0} %", self.vol.level * 100.0),
+            Kind::Battery => self.battery.map_or(String::new(), |b| {
+                format!("Batería: {} %{}", b.percent, if b.charging { ", enchufada" } else { "" })
+            }),
             Kind::Prefs => "Preferencias de la barra".into(),
             _ => "Calendario y notificaciones".into(),
         }
@@ -1290,6 +1339,7 @@ impl App {
                 let d = self.shared.lock().unwrap().clone();
                 (self.claude, self.net, self.vol) = (d.claude, d.net, d.vol);
                 (self.playing, self.games) = (d.playing, d.games);
+                (self.battery, self.installed) = (d.battery, d.installed);
                 if d.messages != self.messages {
                     self.messages = d.messages;
                     (self.slide, self.slide_to, self.slide_at) = (0.0, 0.0, Instant::now());
@@ -1585,6 +1635,7 @@ impl App {
             },
             Kind::Vol => wl::chord(&[VK_LWIN, VK_LCONTROL, VK_V]),
             Kind::Clock => wl::chord(&[VK_LWIN, VK_N]),
+            Kind::Battery => wl::open("ms-settings:powersleep"),
             Kind::Prefs => return self.preferences(),
             Kind::Sep => {}
         }
@@ -1640,9 +1691,11 @@ impl App {
                 let _ = if t.is_empty() {
                     AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null())
                 } else {
-                    let (on, t) = t.strip_prefix('\u{1}').map_or((false, t.as_str()), |t| (true, t));
+                    let (off, t) = t.strip_prefix(OFF).map_or((false, t.as_str()), |t| (true, t));
+                    let (on, t) = t.strip_prefix('\u{1}').map_or((false, t), |t| (true, t));
                     let t: String = t.replace('&', "&&").chars().take(80).collect();
                     let f = if on { MF_STRING | MF_CHECKED } else { MF_STRING };
+                    let f = if off { f | MF_GRAYED } else { f };
                     AppendMenuW(m, f, *id as usize, &HSTRING::from(t))
                 };
             }
@@ -1741,7 +1794,7 @@ impl App {
                 match self.menu(&e) {
                     1 => drop(self.commands.send(Command::Toggle)),
                     2 => drop(self.commands.send(Command::Next)),
-                    3 => self.open_or_focus(Kind::Spotify, &crate::feeds::spotify_exe()),
+                    3 => self.open_or_focus(Kind::Spotify, &crate::feeds::spotify()),
                     9 => self.toggle_widget("spotify")?,
                     _ => {}
                 }
@@ -1790,6 +1843,11 @@ impl App {
                     wl::open("ms-settings:dateandtime");
                 }
             }
+            Some(Kind::Battery) => {
+                if self.menu(&[(1, "Configuración de energía".into())]) == 1 {
+                    wl::open("ms-settings:powersleep");
+                }
+            }
             Some(Kind::Prefs) => return self.preferences(),
             _ => {}
         }
@@ -1797,10 +1855,10 @@ impl App {
     }
 
     fn toggle_widget(&mut self, id: &str) -> Result<()> {
-        if self.cfg.widgets.iter().any(|w| w == id) {
-            self.cfg.widgets.retain(|w| w != id);
+        if self.cfg.hidden.iter().any(|w| w == id) {
+            self.cfg.hidden.retain(|w| w != id);
         } else {
-            self.cfg.widgets.push(id.into());
+            self.cfg.hidden.push(id.into());
         }
         self.cfg.save();
         self.sync_items()
@@ -1824,7 +1882,12 @@ impl App {
         e.push((0, END.into()));
         e.push((0, format!("{SUB}Widgets")));
         for (i, (id, name)) in WIDGETS.iter().enumerate() {
-            e.push((400 + i as u32, format!("{}{name}", mark(self.cfg.widgets.iter().any(|w| w == id)))));
+            let t = if self.has_app(id) {
+                format!("{}{name}", mark(self.shown(id)))
+            } else {
+                format!("{OFF}{name} (no instalado)")
+            };
+            e.push((400 + i as u32, t));
         }
         e.push((0, END.into()));
         e.push((0, String::new()));

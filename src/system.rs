@@ -72,3 +72,21 @@ pub fn toggle_mute() -> Volume {
     }
     volume()
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Battery {
+    pub percent: u8,
+    pub charging: bool,
+}
+
+/// None en equipos sin batería.
+pub fn battery() -> Option<Battery> {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut s = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut s) }.ok()?;
+    // 128: no hay batería; 255: estado desconocido.
+    if s.BatteryFlag & 128 != 0 || s.BatteryLifePercent > 100 {
+        return None;
+    }
+    Some(Battery { percent: s.BatteryLifePercent, charging: s.ACLineStatus == 1 })
+}

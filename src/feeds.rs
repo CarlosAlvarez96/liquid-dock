@@ -16,10 +16,39 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds};
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 pub const WHATSAPP: &str = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
 
-pub fn spotify_exe() -> String {
+const SPOTIFY_STORE: &str = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
+
+fn spotify_exe() -> String {
     format!("{}\\Spotify\\Spotify.exe", std::env::var("APPDATA").unwrap_or_default())
+}
+
+/// Identificador de Spotify, sea la versión de su web o la de la Store.
+pub fn spotify() -> String {
+    let exe = spotify_exe();
+    if Path::new(&exe).exists() { exe } else { SPOTIFY_STORE.into() }
+}
+
+/// Qué apps con widget hay en este equipo.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Installed {
+    pub claude: bool,
+    pub spotify: bool,
+    pub whatsapp: bool,
+    pub steam: bool,
+}
+
+pub fn installed() -> Installed {
+    use crate::windows_list::app_exists;
+    Installed {
+        claude: crate::claude::installed(),
+        spotify: Path::new(&spotify_exe()).exists() || app_exists(SPOTIFY_STORE),
+        whatsapp: app_exists(WHATSAPP),
+        steam: steam_dir().is_some_and(|d| d.join("steam.exe").exists()),
+    }
 }
 
 /// Imagen compartida entre hilos; dos son iguales si son la misma.
@@ -183,8 +212,17 @@ pub struct Message {
 
 /// Notificaciones de WhatsApp pendientes, la más nueva primero. Solo en memoria, nunca a disco.
 pub fn messages() -> Result<Vec<Message>> {
+    if !crate::windows_list::app_exists(WHATSAPP) {
+        return Ok(vec![]);
+    }
     let l = UserNotificationListener::Current()?;
-    if l.GetAccessStatus()? != UserNotificationListenerAccessStatus::Allowed {
+    let mut access = l.GetAccessStatus()?;
+    // Se pide una sola vez por arranque, aunque se cierre la pregunta sin contestar.
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    if access == UserNotificationListenerAccessStatus::Unspecified && !ASKED.swap(true, Ordering::Relaxed) {
+        access = l.RequestAccessAsync()?.join()?;
+    }
+    if access != UserNotificationListenerAccessStatus::Allowed {
         return Ok(vec![]);
     }
     let generic = KnownNotificationBindings::ToastGeneric()?;
@@ -366,6 +404,8 @@ pub fn demo() -> crate::Data {
             seven_day: Some(Limit { percent: 58.0, resets_at: now + 260_000 }),
         },
         net: crate::system::Net::Wifi("Mi red".into(), 4),
+        battery: Some(crate::system::Battery { percent: 76, charging: false }),
+        installed: Installed { claude: true, spotify: true, whatsapp: true, steam: true },
         vol: crate::system::Volume { level: 0.6, muted: false, present: true },
     }
 }

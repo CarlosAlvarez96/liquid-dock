@@ -268,20 +268,35 @@ pub fn statusline() {
     let _ = writeln!(std::io::stdout(), "{}", parts.join("  ·  "));
 }
 
+/// Cómo ejecutar Claude Code: el instalador propio o el de npm.
+fn command() -> Option<Vec<String>> {
+    let native = home().join(".local\\bin\\claude.exe");
+    if native.exists() {
+        return Some(vec![native.to_string_lossy().into()]);
+    }
+    let npm = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("npm\\claude.cmd");
+    npm.exists().then(|| vec!["cmd".into(), "/c".into(), npm.to_string_lossy().into()])
+}
+
+pub fn installed() -> bool {
+    command().is_some() || claude_dir().join("projects").is_dir()
+}
+
 /// Abre la sesión en Windows Terminal.
 pub fn resume(s: &Session) {
-    let exe = home().join(".local\\bin\\claude.exe");
-    let exe = if exe.exists() { exe.to_string_lossy().to_string() } else { "claude".into() };
+    let cmd = command().unwrap_or_else(|| vec!["claude".into()]);
     let cwd = if std::path::Path::new(&s.cwd).is_dir() { s.cwd.clone() } else { home().to_string_lossy().into() };
     let mut c = std::process::Command::new("wt.exe");
     // En wt, ';' separa comandos.
-    c.args(["-d", &cwd.replace(';', "\\;"), &exe, "--resume", &s.id]);
+    c.args(["-d", &cwd.replace(';', "\\;")]);
+    c.args(&cmd).args(["--resume", &s.id]);
     for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
         c.env_remove(k);
     }
     if c.spawn().is_err() {
         use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new(&exe)
+        let _ = std::process::Command::new(&cmd[0])
+            .args(&cmd[1..])
             .args(["--resume", &s.id])
             .current_dir(&cwd)
             .creation_flags(0x10) // CREATE_NEW_CONSOLE

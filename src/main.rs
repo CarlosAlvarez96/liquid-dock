@@ -39,6 +39,8 @@ pub struct Data {
     pub claude: claude::Snapshot,
     pub net: system::Net,
     pub vol: system::Volume,
+    pub battery: Option<system::Battery>,
+    pub installed: feeds::Installed,
 }
 pub type Shared = Arc<Mutex<Data>>;
 
@@ -172,12 +174,13 @@ fn workers(shared: Shared, commands: std::sync::mpsc::Receiver<feeds::Command>, 
             let vol = system::volume();
             publish(&s, hwnd, |d| d.vol = vol);
             if n % 8 == 0 {
-                let (net, c) = (system::network(), reader.poll());
-                publish(&s, hwnd, |d| (d.net, d.claude) = (net, c));
+                let (net, c, b) = (system::network(), reader.poll(), system::battery());
+                publish(&s, hwnd, |d| (d.net, d.claude, d.battery) = (net, c, b));
             }
             if n % 40 == 0 {
                 let g = steam.recent();
-                publish(&s, hwnd, |d| d.games = g);
+                let i = feeds::installed();
+                publish(&s, hwnd, |d| (d.games, d.installed) = (g, i));
             }
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -189,7 +192,6 @@ fn workers(shared: Shared, commands: std::sync::mpsc::Receiver<feeds::Command>, 
         std::thread::sleep(Duration::from_secs(2));
     }));
 }
-
 
 fn exe() -> String {
     std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
@@ -305,11 +307,23 @@ fn run() -> Result<()> {
         }
 
         let shared = Shared::default();
+        {
+            let mut s = shared.lock().unwrap();
+            (s.installed, s.battery) = (feeds::installed(), system::battery());
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = App::new(cfg, shared.clone(), tx, stage, input, pop)?;
         tray::start();
         if std::env::args().any(|a| a == "--demo") {
-            publish(&shared, input.0 as isize, |d| *d = feeds::demo());
+            // Con --sin-apps se ve como en un portátil sin ninguna de las apps de los widgets.
+            let bare = std::env::args().any(|a| a == "--sin-apps");
+            publish(&shared, input.0 as isize, |d| {
+                *d = feeds::demo();
+                if bare {
+                    d.installed = Default::default();
+                    d.battery = Some(system::Battery { percent: 12, charging: false });
+                }
+            });
         } else {
             workers(shared, rx, input.0 as isize);
         }

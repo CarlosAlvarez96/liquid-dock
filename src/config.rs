@@ -16,15 +16,18 @@ pub struct Config {
     /// Opacidad del tinte oscuro del cristal (0 = totalmente transparente).
     pub tint: f32,
     pub hide_taskbar: bool,
-    /// Widgets tras las apps, en orden: "spotify", "youtube", "whatsapp", "steam".
-    pub widgets: Vec<String>,
+    /// Widgets que el usuario ha quitado: "claude", "spotify", "youtube", "whatsapp" o "steam".
+    pub hidden: Vec<String>,
+    /// Hasta la 0.2 se guardaban los visibles; solo se lee para convertirlo.
+    #[serde(skip_serializing)]
+    widgets: Option<Vec<String>>,
     /// Orden de apps y widgets, tal como se dejaron al arrastrarlos.
     pub order: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, hide_taskbar: true, widgets: ["spotify", "youtube", "whatsapp", "steam"].map(String::from).to_vec(), order: vec![] }
+        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, hide_taskbar: true, hidden: vec![], widgets: None, order: vec![] }
     }
 }
 
@@ -55,6 +58,13 @@ impl Config {
         c.icon_size = c.icon_size.clamp(24.0, 96.0);
         c.zoom = c.zoom.clamp(1.0, 2.5);
         c.tint = c.tint.clamp(0.0, 1.0);
+        if let Some(shown) = c.widgets.take() {
+            c.hidden = ["spotify", "youtube", "whatsapp", "steam"]
+                .into_iter()
+                .filter(|w| !shown.iter().any(|s| s == w))
+                .map(String::from)
+                .collect();
+        }
         Some(c)
     }
 
