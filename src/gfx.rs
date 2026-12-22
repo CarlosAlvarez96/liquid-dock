@@ -213,7 +213,7 @@ impl Painter<'_> {
         }
     }
 
-    /// Engranaje de línea con una V, al estilo de los iconos de red y volumen de Windows.
+    /// Engranaje de línea con una L, al estilo de los iconos de red y volumen de Windows.
     pub fn gear(&self, cx: f32, cy: f32, c: Rgba) {
         const TEETH: usize = 8;
         let step = std::f32::consts::TAU / TEETH as f32;
@@ -227,7 +227,7 @@ impl Painter<'_> {
         }
         self.polyline(&p, true, 1.25, c);
         let v = |x: f32, y: f32| Vector2 { X: cx + x, Y: cy + y };
-        self.polyline(&[v(-2.7, -2.5), v(0.0, 3.0), v(2.7, -2.5)], false, 1.35, c);
+        self.polyline(&[v(-1.7, -2.9), v(-1.7, 2.7), v(2.2, 2.7)], false, 1.35, c);
     }
 
     fn polyline(&self, p: &[Vector2], closed: bool, width: f32, c: Rgba) {

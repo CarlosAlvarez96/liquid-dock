@@ -1,4 +1,4 @@
-//! Configuración del usuario en %APPDATA%\Vitral\config.json.
+//! Configuración del usuario en %APPDATA%\LiquidDock\config.json.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -32,7 +32,7 @@ impl Default for Config {
 }
 
 pub fn data_dir() -> PathBuf {
-    let d = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Vitral");
+    let d = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("LiquidDock");
     let _ = std::fs::create_dir_all(&d);
     d
 }
@@ -70,6 +70,14 @@ impl Config {
 
     /// Devuelve la configuración y si es la primera ejecución.
     pub fn load() -> (Self, bool) {
+        // Hasta la 0.3 la aplicación se llamaba Vitral.
+        let old = data_dir().with_file_name("Vitral");
+        if !path().exists() && old.join("config.json").exists() {
+            let _ = std::fs::copy(old.join("limits.json"), data_dir().join("limits.json"));
+            if std::fs::copy(old.join("config.json"), path()).is_ok() {
+                let _ = std::fs::remove_dir_all(old);
+            }
+        }
         if !path().exists() {
             return (Self::default(), true);
         }

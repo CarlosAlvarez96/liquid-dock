@@ -1895,7 +1895,7 @@ impl App {
         e.push((AUTO, format!("{}Iniciar con Windows", mark(auto))));
         e.push((CONF, "Editar el archivo de configuración".into()));
         e.push((0, String::new()));
-        e.push((QUIT, "Salir de Vitral".into()));
+        e.push((QUIT, "Salir de Liquid Dock".into()));
         match self.menu(&e) {
             AUTO => crate::set_autostart(!auto),
             CONF => {

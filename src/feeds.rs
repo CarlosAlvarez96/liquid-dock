@@ -365,7 +365,7 @@ impl Steam {
 
 // -------------------------------------------------------------------- demostración
 
-/// Datos inventados para `vitral --demo`: capturas sin nada personal, salvo los juegos.
+/// Datos inventados para `liquid-dock --demo`: capturas sin nada personal, salvo los juegos.
 pub fn demo() -> crate::Data {
     use crate::claude::{Limit, Session, Snapshot, Tokens};
     let now = chrono::Utc::now().timestamp();

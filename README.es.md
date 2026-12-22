@@ -1,6 +1,6 @@
 <div align="center">
 
-# Vitral
+# Liquid Dock
 
 **Un dock de cristal para Windows 11, con tus apps, tu música, tus mensajes y tu Claude Code.**
 
@@ -12,11 +12,11 @@
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3DA639)
 ![1 MB](https://img.shields.io/badge/tamaño-1_MB-8A2BE2)
 
-![Vitral en el escritorio](docs/dock.png)
+![Liquid Dock en el escritorio](docs/dock.png)
 
 </div>
 
-Vitral sustituye la barra de tareas por un dock translúcido que ocupa solo lo que ocupa su contenido.
+Liquid Dock sustituye la barra de tareas por un dock translúcido que ocupa solo lo que ocupa su contenido.
 Está escrito en Rust sobre las API gráficas de Windows: sin Electron, sin WebView y sin telemetría.
 En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un núcleo en reposo.
 
@@ -37,29 +37,29 @@ En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un nú
 
 ## Instalación
 
-### [⬇ Descargar Vitral](https://github.com/CarlosAlvarez96/vitral/releases/latest/download/Instalar-Vitral.exe)
+### [⬇ Descargar Liquid Dock](https://github.com/CarlosAlvarez96/liquid-dock/releases/latest/download/Instalar-Liquid-Dock.exe)
 
-1. Abre el archivo descargado, `Instalar-Vitral.exe`.
+1. Abre el archivo descargado, `Instalar-Liquid-Dock.exe`.
 2. Si Windows dice que **protegió tu PC**, pulsa **Más información** y luego **Ejecutar de todas formas**.
    Sale porque el programa no está firmado, algo que cuesta dinero.
 3. Pulsa **Siguiente** hasta terminar. No pide contraseña de administrador.
 
-> **Vitral está en beta.** Se ha probado en muy pocos equipos y puede tener fallos. Si encuentras uno,
-> [cuéntalo aquí](https://github.com/CarlosAlvarez96/vitral/issues).
+> **Liquid Dock está en beta.** Se ha probado en muy pocos equipos y puede tener fallos. Si encuentras uno,
+> [cuéntalo aquí](https://github.com/CarlosAlvarez96/liquid-dock/issues).
 
-Necesitas Windows 11. Vitral copia las apps que tengas ancladas en la barra de tareas y activa solo los widgets
+Necesitas Windows 11. Liquid Dock copia las apps que tengas ancladas en la barra de tareas y activa solo los widgets
 de las apps que tengas instaladas.
 
-**¿Quieres volver a la barra de siempre?** Pulsa el engranaje, junto al reloj, y **Salir de Vitral**.
-Para quitarlo del todo, vuelve a abrir el instalador y elige **Desinstalar Vitral**, o ve a Configuración → Aplicaciones → Aplicaciones instaladas → Vitral → Desinstalar.
+**¿Quieres volver a la barra de siempre?** Pulsa el engranaje, junto al reloj, y **Salir de Liquid Dock**.
+Para quitarlo del todo, vuelve a abrir el instalador y elige **Desinstalar Liquid Dock**, o ve a Configuración → Aplicaciones → Aplicaciones instaladas → Liquid Dock → Desinstalar.
 
 **¿Ya lo tienes y hay versión nueva?** Abre el instalador nuevo: detecta la anterior, la quita y conserva tus ajustes.
 
-**¿No aparece la barra de Windows?** Un proceso vigilante la devuelve si Vitral se cierra de golpe. Si aun así
-falta, abre Vitral desde el menú Inicio (tecla Windows) y sal desde el engranaje.
+**¿No aparece la barra de Windows?** Un proceso vigilante la devuelve si Liquid Dock se cierra de golpe. Si aun así
+falta, abre Liquid Dock desde el menú Inicio (tecla Windows) y sal desde el engranaje.
 
 **¿Windows lo bloquea sin dejarte continuar?** Es el Control inteligente de aplicaciones, que no admite programas
-sin firmar. En ese equipo no podrás usar Vitral; no recomendamos desactivarlo solo por esto.
+sin firmar. En ese equipo no podrás usar Liquid Dock; no recomendamos desactivarlo solo por esto.
 
 ## Uso
 
@@ -83,18 +83,18 @@ En el engranaje → Widgets eliges cuáles se ven. Los de apps que no tienes sal
 
 ### Límites del plan de Claude
 
-Claude Code los entrega a su línea de estado. Para que Vitral los vea, añade esto a `~/.claude/settings.json`
+Claude Code los entrega a su línea de estado. Para que Liquid Dock los vea, añade esto a `~/.claude/settings.json`
 (con barras `/`):
 
 ```json
-"statusLine": { "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/Vitral/vitral.exe --statusline" }
+"statusLine": { "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LiquidDock/liquid-dock.exe --statusline" }
 ```
 
-Si desinstalas Vitral, quita también esa línea.
+Si desinstalas Liquid Dock, quita también esa línea.
 
 ## Configuración
 
-`%APPDATA%\Vitral\config.json`. Los cambios se aplican al guardar.
+`%APPDATA%\LiquidDock\config.json`. Los cambios se aplican al guardar.
 
 | Clave | Por defecto | |
 |---|---|---|
@@ -131,13 +131,13 @@ Necesitas [Rust](https://rustup.rs) y las Build Tools de Visual Studio (C++ y SD
 
 ```
 cargo build --release
-target\release\vitral.exe
+target\release\liquid-dock.exe
 ```
 
-El instalador se genera con [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\vitral.iss`.
+El instalador se genera con [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\liquid-dock.iss`.
 
-Para probar sin ocultar la barra: `vitral.exe --keep-taskbar`. Para hacer capturas con datos inventados:
-`vitral.exe --demo`.
+Para probar sin ocultar la barra: `liquid-dock.exe --keep-taskbar`. Para hacer capturas con datos inventados:
+`liquid-dock.exe --demo`.
 
 <details>
 <summary>Cómo está organizado</summary>

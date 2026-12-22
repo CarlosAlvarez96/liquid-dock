@@ -1,6 +1,6 @@
 [package]
-name = "vitral"
-version = "0.3.0"
+name = "liquid-dock"
+version = "0.4.0"
 edition = "2021"
 description = "Dock de cristal para Windows 11"
 

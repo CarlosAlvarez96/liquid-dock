@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-//! Vitral: dock de cristal para Windows 11.
+//! Liquid Dock: dock de cristal para Windows 11.
 mod app;
 mod claude;
 mod config;
@@ -141,7 +141,7 @@ fn window(name: PCWSTR, ex: WINDOW_EX_STYLE) -> Result<HWND> {
     unsafe {
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
         let ex = ex | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        CreateWindowExW(ex, name, w!("Vitral"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst), None)
+        CreateWindowExW(ex, name, w!("LiquidDock"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst), None)
     }
 }
 
@@ -200,7 +200,7 @@ fn exe() -> String {
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 
 pub fn autostart() -> bool {
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("Vitral"), RRF_RT_REG_SZ, None, None, None).is_ok() }
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("LiquidDock"), RRF_RT_REG_SZ, None, None, None).is_ok() }
 }
 
 pub fn set_autostart(on: bool) {
@@ -208,10 +208,10 @@ pub fn set_autostart(on: bool) {
         if on {
             let v: Vec<u16> = format!("\"{}\"", exe()).encode_utf16().chain([0]).collect();
             let _ = RegSetKeyValueW(
-                HKEY_CURRENT_USER, RUN, w!("Vitral"), REG_SZ.0, Some(v.as_ptr() as *const c_void), v.len() as u32 * 2,
+                HKEY_CURRENT_USER, RUN, w!("LiquidDock"), REG_SZ.0, Some(v.as_ptr() as *const c_void), v.len() as u32 * 2,
             );
         } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Vitral"));
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("LiquidDock"));
         }
     }
 }
@@ -247,7 +247,7 @@ fn dark_menus() {
 
 fn run() -> Result<()> {
     unsafe {
-        let _mutex = CreateMutexW(None, true, w!("Local\\VitralDock"))?;
+        let _mutex = CreateMutexW(None, true, w!("Local\\LiquidDock"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(());
         }
@@ -273,7 +273,7 @@ fn run() -> Result<()> {
             style: CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
             hInstance: inst,
-            lpszClassName: w!("VitralInput"),
+            lpszClassName: w!("LiquidDockInput"),
             ..Default::default()
         });
         unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -282,15 +282,15 @@ fn run() -> Result<()> {
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(plain),
             hInstance: inst,
-            lpszClassName: w!("VitralStage"),
+            lpszClassName: w!("LiquidDockStage"),
             ..Default::default()
         });
         // El escenario solo se ve; el ratón lo atraviesa y lo reciben dos ventanas invisibles.
-        let stage = window(w!("VitralStage"), WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT)?;
+        let stage = window(w!("LiquidDockStage"), WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT)?;
         let on: windows::core::BOOL = true.into();
         DwmSetWindowAttribute(stage, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as *const c_void, 4)?;
-        let input = window(w!("VitralInput"), WS_EX_LAYERED)?;
-        let pop = window(w!("VitralInput"), WS_EX_LAYERED)?;
+        let input = window(w!("LiquidDockInput"), WS_EX_LAYERED)?;
+        let pop = window(w!("LiquidDockInput"), WS_EX_LAYERED)?;
         for w in [input, pop] {
             SetLayeredWindowAttributes(w, COLORREF(0), 1, LWA_ALPHA)?;
         }
@@ -382,7 +382,7 @@ fn run() -> Result<()> {
 
 fn log(s: &str) {
     use std::io::Write;
-    let p = config::data_dir().join("vitral.log");
+    let p = config::data_dir().join("liquid-dock.log");
     let big = std::fs::metadata(&p).is_ok_and(|m| m.len() > 1_000_000);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(!big).write(true).truncate(big).open(p) {
         let _ = writeln!(f, "{} {s}", chrono::Local::now().format("%F %T"));
@@ -402,7 +402,7 @@ fn main() {
         Some("--guard") => guard(args.get(2).and_then(|p| p.parse().ok()).unwrap_or(0)),
         Some("--restore") => taskbar::restore(),
         Some("--quit") => unsafe {
-            if let Ok(w) = FindWindowW(w!("VitralInput"), None) {
+            if let Ok(w) = FindWindowW(w!("LiquidDockInput"), None) {
                 let _ = PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
         },

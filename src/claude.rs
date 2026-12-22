@@ -237,7 +237,7 @@ fn read_limits() -> (Option<Limit>, Option<Limit>) {
     (get("five_hour"), get("seven_day"))
 }
 
-/// `vitral --statusline`: Claude Code entrega aquí su estado en JSON por la entrada estándar.
+/// `liquid-dock --statusline`: Claude Code entrega aquí su estado en JSON por la entrada estándar.
 pub fn statusline() {
     let mut s = String::new();
     let _ = std::io::stdin().read_to_string(&mut s);
