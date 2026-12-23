@@ -4,6 +4,7 @@ mod app;
 mod claude;
 mod config;
 mod feeds;
+mod fit;
 mod gfx;
 mod glass;
 mod system;

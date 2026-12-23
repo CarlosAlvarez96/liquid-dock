@@ -31,6 +31,7 @@ En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un nú
 | **WhatsApp** | Carrusel de mensajes pendientes. El texto solo aparece al pasar el ratón. |
 | **Steam** | Tus tres últimos juegos, a un clic. |
 | **Centro de control** | Iconos de la bandeja, red, volumen, batería, calendario y notificaciones. |
+| **Siempre cabe** | Si falta sitio recoge los widgets, después encoge un poco y, por último, pasa las apps menos usadas a un menú **+N**. |
 | **No molesta al jugar** | Desaparece con cualquier aplicación a pantalla completa. |
 
 ![Liquid Dock en el escritorio](docs/dock.png)
@@ -75,6 +76,7 @@ sin firmar. En ese equipo no podrás usar Liquid Dock; no recomendamos desactiva
 | Volumen | Salidas de sonido | Silenciar, mezclador, ajustes | Rueda: subir o bajar. Clic central: silenciar |
 | Batería | Ajustes de energía | Ajustes de energía | |
 | Engranaje | Preferencias: tamaño, icono de Inicio, widgets, salir | Lo mismo | |
+| +N | Las apps que no caben | Lo mismo | |
 | Reloj | Calendario | Ajustar fecha y hora | |
 
 Arrastra apps y widgets para ordenarlos como quieras.
@@ -137,7 +139,7 @@ target\release\liquid-dock.exe
 El instalador se genera con [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\liquid-dock.iss`.
 
 Para probar sin ocultar la barra: `liquid-dock.exe --keep-taskbar`. Para hacer capturas con datos inventados:
-`liquid-dock.exe --demo`.
+`liquid-dock.exe --demo` (con `--ancho 1280 --apps 20` simula una pantalla estrecha y muchas apps).
 
 <details>
 <summary>Cómo está organizado</summary>
@@ -146,6 +148,7 @@ Para probar sin ocultar la barra: `liquid-dock.exe --keep-taskbar`. Para hacer c
 |---|---|
 | `main.rs` | Arranque, ventanas, hilos y vigilante |
 | `app.rs` | Contenido, disposición, animación e interacción |
+| `fit.rs` | Qué recoger, encoger o esconder cuando no cabe todo |
 | `gfx.rs`, `glass.rs` | Composición, cristal y dibujo |
 | `feeds.rs` | Spotify, WhatsApp y Steam |
 | `claude.rs` | Sesiones, tokens y límites |

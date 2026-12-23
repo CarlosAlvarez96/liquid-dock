@@ -31,6 +31,7 @@ On the machine it is developed on, it uses about 70 MB of RAM and less than 1% o
 | **WhatsApp** | A carousel of pending messages. The text only shows on hover. |
 | **Steam** | Your last three games, one click away. |
 | **Control center** | Tray icons, network, volume, battery, calendar and notifications. |
+| **Always fits** | When space runs out it folds the widgets, then shrinks slightly, then moves the least used apps to a **+N** menu. |
 | **Stays out of games** | Disappears whenever an app goes full screen. |
 
 ![Liquid Dock on the desktop](docs/dock.png)
@@ -76,6 +77,7 @@ Liquid Dock will not run on that machine; we do not recommend turning it off jus
 | Volume | Sound outputs | Mute, mixer, settings | Wheel: up or down. Middle click: mute |
 | Battery | Power settings | Power settings | |
 | Gear | Preferences: size, Start icon, widgets, quit | Same | |
+| +N | Apps that do not fit | Same | |
 | Clock | Calendar | Set date and time | |
 
 Drag apps and widgets to arrange them however you like.
@@ -137,7 +139,7 @@ target\release\liquid-dock.exe
 The installer is built with [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\liquid-dock.iss`.
 
 To try it without hiding the taskbar: `liquid-dock.exe --keep-taskbar`. To take screenshots with made-up data:
-`liquid-dock.exe --demo`.
+`liquid-dock.exe --demo` (add `--ancho 1280 --apps 20` to simulate a narrow screen and many apps).
 
 <details>
 <summary>Project layout</summary>
@@ -146,6 +148,7 @@ To try it without hiding the taskbar: `liquid-dock.exe --keep-taskbar`. To take 
 |---|---|
 | `main.rs` | Startup, windows, threads and watchdog |
 | `app.rs` | Content, layout, animation and interaction |
+| `fit.rs` | What to fold, shrink or hide when not everything fits |
 | `gfx.rs`, `glass.rs` | Composition, glass and drawing |
 | `feeds.rs` | Spotify, WhatsApp and Steam |
 | `claude.rs` | Sessions, tokens and limits |

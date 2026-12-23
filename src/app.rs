@@ -1,6 +1,7 @@
 //! Contenido del dock, disposición, animación e interacción.
 use crate::claude::{self, Limit, Session, Snapshot};
 use crate::config::Config;
+use crate::fit;
 use crate::feeds::{Command, Game, Installed, Message, Track, WHATSAPP};
 use crate::gfx::*;
 use crate::system::{self, Battery, Net, Volume};
@@ -8,6 +9,7 @@ use crate::tray::{self, Click, TrayIcon};
 use crate::windows_list::{self as wl, h, Win};
 use crate::{taskbar, Shared};
 use chrono::{Datelike, Local};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use windows::core::{Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
@@ -26,6 +28,10 @@ const STAGE_H: f32 = 520.0;
 const GAME_W: f32 = 33.0;
 const GAME_H: f32 = 49.0;
 const MEDIA_W: f32 = 226.0;
+const USAGE_W: f32 = 76.0;
+const SESSION_W: f32 = 42.0;
+/// Margen con el borde de la pantalla cuando el dock va justo.
+const SIDE: f32 = 6.0;
 const TUBE: Rgba = [0.95, 0.16, 0.18, 1.0];
 
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +57,8 @@ pub enum Event {
 enum Kind {
     Start,
     App(String),
+    /// Botón «+N»: las apps que no caben.
+    More,
     Spotify,
     YouTube,
     WhatsApp,
@@ -126,7 +134,21 @@ pub struct App {
     input: HWND,
     pop_input: HWND,
     mon: RECT,
+    /// Escala elegida: la de la pantalla por la del usuario.
+    base: f32,
+    /// La anterior, reducida si no cabe todo.
     scale: f32,
+    /// Tamaño que se ve respecto a `scale` mientras cambia; 1 en reposo.
+    grow: f32,
+    /// Apps que no caben, en su orden.
+    extra: Vec<String>,
+    /// Apps abiertas, por orden de apertura.
+    known: Vec<String>,
+    /// Cuándo se usó cada app por última vez, en turnos.
+    used: HashMap<String, u64>,
+    turn: u64,
+    /// Solo con --demo: ancho de pantalla y número de apps inventadas.
+    sim: (Option<f32>, usize),
     dock: Glass,
     items: Vec<Item>,
     tip: SpriteVisual,
@@ -171,7 +193,7 @@ pub struct App {
 /// Separación adicional tras cada elemento: los iconos respiran más.
 fn extra_gap(k: &Kind) -> f32 {
     match k {
-        Kind::App(_) | Kind::Start | Kind::Spotify | Kind::YouTube | Kind::WhatsApp | Kind::Game(_) => 6.0,
+        Kind::App(_) | Kind::More | Kind::Start | Kind::Spotify | Kind::YouTube | Kind::WhatsApp | Kind::Game(_) => 6.0,
         Kind::Sep => 5.0,
         _ => 0.0,
     }
@@ -196,6 +218,29 @@ fn approach(v: &mut f32, target: f32, dt: f32, speed: f32) -> bool {
         return false;
     }
     true
+}
+
+/// `--demo --ancho 1500 --apps 20`: para probar qué pasa cuando no cabe todo.
+fn simulated() -> (Option<f32>, usize) {
+    let a: Vec<String> = std::env::args().collect();
+    if !a.iter().any(|x| x == "--demo") {
+        return (None, 0);
+    }
+    let after = |n: &str| a.iter().position(|x| x == n).and_then(|i| a.get(i + 1));
+    (after("--ancho").and_then(|v| v.parse().ok()), after("--apps").and_then(|v| v.parse().ok()).unwrap_or(0))
+}
+
+fn invented_apps(n: usize) -> impl Iterator<Item = Win> {
+    const EXES: [&str; 24] = [
+        "notepad", "charmap", "cleanmgr", "dfrgui", "msinfo32", "osk", "magnify", "mstsc", "perfmon", "resmon", "taskmgr",
+        "control", "mmc", "cmd", "dxdiag", "msconfig", "narrator", "colorcpl", "fsquirt", "rstrui", "eudcedit", "iexpress",
+        "psr", "sndvol",
+    ];
+    (0..n).map(|i| {
+        let copy = if i < EXES.len() { String::new() } else { format!("{i}") };
+        let key = format!("C:\\Windows\\System32\\{}{copy}.exe", EXES[i % EXES.len()]);
+        Win { hwnd: -(i as isize) - 1, title: format!("Ventana {i}"), key, pid: 0 }
+    })
 }
 
 fn limit_color(p: f64) -> Rgba {
@@ -261,6 +306,13 @@ impl App {
             battery,
             installed,
             cfg, gfx, shared, stage, input, pop_input, mon, scale, dock, tip,
+            base: scale,
+            grow: 1.0,
+            extra: vec![],
+            known: vec![],
+            used: HashMap::new(),
+            turn: 0,
+            sim: simulated(),
             items: vec![],
             tip_for: None,
             tip_text: String::new(),
@@ -312,7 +364,7 @@ impl App {
 
     /// Los paneles encogen la mitad que el dock, para que su texto siga siendo legible.
     fn panel_scale(&self) -> f32 {
-        self.scale / self.cfg.size * (1.0 + self.cfg.size) / 2.0
+        self.base / self.cfg.size * (1.0 + self.cfg.size) / 2.0
     }
 
     fn wake(&mut self) {
@@ -323,7 +375,7 @@ impl App {
     }
 
     fn place_stage(&mut self) {
-        let hgt = (STAGE_H * self.scale) as i32;
+        let hgt = (STAGE_H * self.base) as i32;
         let m = self.mon;
         unsafe {
             let _ = SetWindowPos(
@@ -331,7 +383,7 @@ impl App {
             );
         }
         if self.cfg.hide_taskbar {
-            taskbar::reserve(self.input, m, ((DOCK_H + 2.0 * MARGIN) * self.scale) as i32);
+            taskbar::reserve(self.input, m, ((DOCK_H + 2.0 * MARGIN) * self.base) as i32);
         }
     }
 
@@ -354,17 +406,10 @@ impl App {
         }
         v.push((Kind::Start, icon, self.cfg.start_icon.clone()));
         let mut keys: Vec<String> = self.cfg.pins.clone();
-        // Lista por orden de apertura estable: primero las que ya estaban en el dock.
-        for i in &self.items {
-            if let Kind::App(k) = &i.kind {
-                if !i.dying && !keys.iter().any(|p| p.eq_ignore_ascii_case(k)) {
-                    keys.push(k.clone());
-                }
-            }
-        }
-        for w in self.wins.iter().rev() {
-            if !keys.iter().any(|p| p.eq_ignore_ascii_case(&w.key)) {
-                keys.push(w.key.clone());
+        // Después de las fijadas, las abiertas.
+        for k in &self.known {
+            if !keys.iter().any(|p| p.eq_ignore_ascii_case(k)) {
+                keys.push(k.clone());
             }
         }
         let mut middle: Vec<(Kind, f32, String)> = vec![];
@@ -401,8 +446,91 @@ impl App {
         v
     }
 
+    /// Ancho disponible, en píxeles.
+    fn room(&self) -> f32 {
+        let full = (self.mon.right - self.mon.left) as f32;
+        self.sim.0.map_or(full, |w| w.min(full))
+    }
+
+    /// Si no cabe todo: recoge los widgets, después encoge y, por último, esconde apps tras un «+N».
+    fn fit_items(&mut self, want: &mut Vec<(Kind, f32, String)>) {
+        let icon = self.cfg.icon_size;
+        let cells: Vec<fit::Cell> = want
+            .iter()
+            .map(|(k, w, _)| {
+                let (level, compact) = match k {
+                    Kind::Usage => (1, USAGE_W),
+                    Kind::WhatsApp => (2, icon),
+                    Kind::Spotify => (3, icon),
+                    Kind::Session => (4, SESSION_W),
+                    _ => (0, 0.0),
+                };
+                fit::Cell { width: *w, gap: GAP + extra_gap(k), compact, level }
+            })
+            .collect();
+        // Primero las no fijadas y, entre ellas, las que llevan más sin usarse. Nunca la activa ni la que se arrastra.
+        let active = self.wins.iter().find(|w| w.hwnd == self.active).map(|w| w.key.as_str()).unwrap_or_default();
+        let dragged = self.drag.as_ref().map(|d| d.id.as_str()).unwrap_or_default();
+        let mut evict: Vec<(bool, u64, std::cmp::Reverse<usize>)> = want
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (k, ..))| match k {
+                Kind::App(k) if !k.eq_ignore_ascii_case(active) && k != dragged => {
+                    Some((self.cfg.is_pinned(k), self.used.get(&k.to_lowercase()).copied().unwrap_or(0), std::cmp::Reverse(i)))
+                }
+                _ => None,
+            })
+            .collect();
+        evict.sort();
+        let evict: Vec<usize> = evict.into_iter().map(|e| e.2 .0).collect();
+        // Lo que crece el dock con el zoom: el ancho de la campana por el aumento.
+        let growth = 2.4 * (icon + GAP) * (self.cfg.zoom - 1.0);
+        let room = self.room() / self.base - 2.0 * (PAD + SIDE) - growth;
+        let plan = fit::plan(room, &cells, &evict, icon + GAP + extra_gap(&Kind::More));
+
+        let unread = self.messages.len();
+        for ((k, w, sig), c) in want.iter_mut().zip(&cells) {
+            if c.level > 0 && c.level <= plan.level && *w > c.compact {
+                *w = c.compact;
+                match k {
+                    Kind::WhatsApp => *sig = format!("icono|{unread}"),
+                    Kind::Spotify => *sig = "icono".into(),
+                    _ => *sig = format!("recogido|{sig}"),
+                }
+            }
+        }
+        self.extra.clear();
+        let last = want.iter().rposition(|(k, ..)| matches!(k, Kind::App(_)));
+        if let (Some(last), false) = (last, plan.hide.is_empty()) {
+            let n = plan.hide.len();
+            want.insert(last + 1, (Kind::More, icon, n.to_string()));
+            let mut i = 0;
+            let extra = &mut self.extra;
+            want.retain(|(k, ..)| {
+                i += 1;
+                match k {
+                    Kind::App(k) if plan.hide.contains(&(i - 1)) => {
+                        extra.push(k.clone());
+                        false
+                    }
+                    _ => true,
+                }
+            });
+        }
+        let scale = self.base * plan.scale;
+        if (scale - self.scale).abs() > 0.0001 {
+            // Se vuelve a dibujar a su tamaño final y se anima desde el que se veía.
+            self.grow = if self.items.is_empty() { 1.0 } else { self.scale * self.grow / scale };
+            self.scale = scale;
+            for i in &mut self.items {
+                (i.sig, i.dot_sig) = ("\0".into(), 255);
+            }
+        }
+    }
+
     fn sync_items(&mut self) -> Result<()> {
-        let want = self.desired();
+        let mut want = self.desired();
+        self.fit_items(&mut want);
         let mut old: Vec<Option<Item>> = std::mem::take(&mut self.items).into_iter().map(Some).collect();
         let mut out: Vec<Item> = vec![];
         let first = old.is_empty();
@@ -413,7 +541,7 @@ impl App {
                     // Los que desaparecen conservan su sitio mientras se encogen.
                     let at = old[..p].iter().rposition(|o| o.is_none()).map_or(0, |i| i + 1);
                     for o in &mut old[at..p] {
-                        let gone = o.as_ref().is_some_and(|o| matches!(o.kind, Kind::App(_) | Kind::Game(_)) && !self.wanted(&o.kind));
+                        let gone = o.as_ref().is_some_and(|o| matches!(o.kind, Kind::App(_) | Kind::More | Kind::Game(_)) && !self.wanted(&o.kind));
                         if gone {
                             let mut d = o.take().unwrap();
                             d.dying = true;
@@ -494,19 +622,23 @@ impl App {
 
     fn wanted(&self, k: &Kind) -> bool {
         match k {
-            Kind::App(k) => self.cfg.is_pinned(k) || self.wins.iter().any(|w| w.key.eq_ignore_ascii_case(k)),
+            Kind::App(k) => {
+                (self.cfg.is_pinned(k) || self.wins.iter().any(|w| w.key.eq_ignore_ascii_case(k))) && !self.extra.contains(k)
+            }
+            Kind::More => !self.extra.is_empty(),
             Kind::Game(g) => self.games.iter().any(|x| x.id == *g),
             _ => true,
         }
     }
 
-    fn draw_app_icon(&self, it: &Item, key: &str) -> Result<()> {
+    fn draw_app_icon(&self, it: &Item, key: &str, badge: usize) -> Result<()> {
         let big = self.cfg.icon_size * self.cfg.zoom;
         let size = (big * self.scale).ceil() as i32;
         let odd = wl::is_path(key) && !key.to_lowercase().ends_with(".exe");
         let own = self.wins.iter().find(|w| odd && w.key.eq_ignore_ascii_case(key));
         let px = own.and_then(|w| wl::window_icon(wl::h(w.hwnd), size)).or_else(|| wl::app_icon(key, size));
-        self.gfx.paint(&it.face, big, big, self.scale, |p| match &px {
+        self.gfx.paint(&it.face, big, big, self.scale, |p| {
+            match &px {
             Some(i) => {
                 let f = (big / i.w as f32).min(big / i.h as f32);
                 let (iw, ih) = (i.w as f32 * f, i.h as f32 * f);
@@ -516,6 +648,13 @@ impl App {
                 p.rounded(2.0, 2.0, big - 4.0, big - 4.0, big * 0.22, FAINT);
                 let l: String = wl::app_name(key).chars().take(1).collect();
                 p.text(&l.to_uppercase(), 0.0, 0.0, big, big, big * 0.5, true, Align::Center, WHITE);
+            }
+            }
+            if badge > 0 {
+                let d = big * 0.42;
+                p.rounded(big - d, 0.0, d, d, d / 2.0, RED);
+                let t = if badge > 9 { "9+".into() } else { badge.to_string() };
+                p.text(&t, big - d, 0.0, d, d, d * 0.62, true, Align::Center, [1.0; 4]);
             }
         })
     }
@@ -573,7 +712,7 @@ impl App {
 
     fn icon_height(&self, k: &Kind, width: f32) -> f32 {
         match k {
-            Kind::App(_) | Kind::Start | Kind::YouTube => self.cfg.icon_size,
+            Kind::App(_) | Kind::More | Kind::Start | Kind::YouTube => self.cfg.icon_size,
             Kind::Game(_) => GAME_H,
             Kind::Spotify | Kind::WhatsApp if width == self.cfg.icon_size => self.cfg.icon_size,
             _ => 0.0,
@@ -630,6 +769,12 @@ impl App {
         if self.messages.is_empty() {
             return Ok(false);
         }
+        if self.items.iter().any(|i| i.kind == Kind::WhatsApp && i.icon > 0.0) {
+            // Recogido no hay carrusel que mover; el mensaje se lee en la etiqueta.
+            self.reading = hover.is_some_and(|i| self.items[i].kind == Kind::WhatsApp);
+            self.slide = self.slide_to;
+            return Ok(false);
+        }
         let reading = hover.is_some_and(|i| self.items[i].kind == Kind::WhatsApp);
         let moving = self.slide != self.slide_to;
         let busy = moving && approach(&mut self.slide, self.slide_to, dt, 14.0);
@@ -650,7 +795,15 @@ impl App {
             })?;
         }
         match &it.kind {
-            Kind::App(k) => self.draw_app_icon(it, k),
+            Kind::App(k) => self.draw_app_icon(it, k, 0),
+            Kind::More => {
+                let big = self.cfg.icon_size * self.cfg.zoom;
+                self.gfx.paint(&it.face, big, big, s, |p| {
+                    let m = big * 0.07;
+                    p.rounded(m, m, big - 2.0 * m, big - 2.0 * m, big * 0.22, [1.0, 1.0, 1.0, 0.17]);
+                    p.text(&format!("+{}", it.sig), 0.0, 0.0, big, big, big * 0.36, true, Align::Center, WHITE);
+                })
+            }
             Kind::Game(id) => {
                 let g = self.games.iter().find(|g| g.id == *id);
                 let (gw, gh) = (GAME_W * self.cfg.zoom, GAME_H * self.cfg.zoom);
@@ -665,7 +818,7 @@ impl App {
                     }
                 })
             }
-            Kind::Spotify if it.icon > 0.0 => self.draw_app_icon(it, &crate::feeds::spotify()),
+            Kind::Spotify if it.icon > 0.0 => self.draw_app_icon(it, &crate::feeds::spotify(), 0),
             Kind::YouTube => {
                 let big = self.cfg.icon_size * self.cfg.zoom;
                 self.gfx.paint(&it.face, big, big, s, |p| {
@@ -691,7 +844,7 @@ impl App {
                     p.glyph("\u{E893}", w - 27.0, 0.0, 26.0, hh, 14.0, WHITE);
                 })
             }
-            Kind::WhatsApp if it.icon > 0.0 => self.draw_app_icon(it, WHATSAPP),
+            Kind::WhatsApp if it.icon > 0.0 => self.draw_app_icon(it, WHATSAPP, self.messages.len()),
             Kind::WhatsApp => {
                 let n = self.messages.len();
                 let icon = wl::app_icon(WHATSAPP, (36.0 * s).ceil() as i32);
@@ -752,6 +905,12 @@ impl App {
                 self.gfx.paint(&it.face, w, hh, s, |p| {
                     p.rounded(4.0, 16.0, 34.0, 34.0, 9.0, CORAL);
                     p.glyph("\u{E756}", 4.0, 16.0, 34.0, 34.0, 18.0, WHITE);
+                    if w <= SESSION_W {
+                        if let Some(c) = l.filter(|l| l.pid.is_some()).map(|l| if l.busy { AMBER } else { GREEN }) {
+                            p.rounded(17.0, 55.0, 8.0, 4.0, 2.0, c);
+                        }
+                        return;
+                    }
                     let Some(l) = l else {
                         p.text("Sin sesiones", 47.0, 0.0, w - 49.0, hh, 12.5, true, Align::Left, DIM);
                         return;
@@ -771,6 +930,21 @@ impl App {
                 self.gfx.paint(&it.face, w, hh, s, |p| {
                     let t = format!("Hoy {}", claude::human(c.today.fresh()));
                     let k = format!("7 días {}", claude::human(c.week.fresh()));
+                    if w <= USAGE_W {
+                        let pc = |l: Option<Limit>| l.map(|l| (format!("{:.0} %", l.percent), limit_color(l.percent)));
+                        let human = |n| (claude::human(n), WHITE);
+                        let none = c.five_hour.is_none() && c.seven_day.is_none();
+                        let rows = if none {
+                            [("Hoy", human(c.today.fresh())), ("7 d", human(c.week.fresh()))]
+                        } else {
+                            [("5 h", pc(c.five_hour).unwrap_or(("–".into(), DIM))), ("7 d", pc(c.seven_day).unwrap_or(("–".into(), DIM)))]
+                        };
+                        for (y, (n, (t, k))) in [15.0, 33.0].into_iter().zip(rows) {
+                            p.text(n, 4.0, y, 28.0, 18.0, 11.0, false, Align::Left, DIM);
+                            p.text(&t, 28.0, y, w - 32.0, 18.0, 12.0, true, Align::Right, k);
+                        }
+                        return;
+                    }
                     if c.five_hour.is_none() && c.seven_day.is_none() {
                         p.text("Tokens de Claude", 4.0, 13.0, w - 8.0, 18.0, 11.0, false, Align::Left, DIM);
                         p.text(&t, 4.0, 32.0, 80.0, 20.0, 12.5, true, Align::Left, WHITE);
@@ -850,9 +1024,27 @@ impl App {
 
     fn refresh_windows(&mut self) -> Result<()> {
         self.wins = wl::list();
+        self.wins.extend(invented_apps(self.sim.1));
         let fg = unsafe { GetForegroundWindow() };
         if fg != self.input && fg != self.pop_input {
             self.active = fg.0 as isize;
+        }
+        let (wins, known, used) = (&self.wins, &mut self.known, &mut self.used);
+        known.retain(|k| wins.iter().any(|w| w.key.eq_ignore_ascii_case(k)));
+        used.retain(|k, _| wins.iter().any(|w| w.key.eq_ignore_ascii_case(k)));
+        // La lista viene de delante hacia atrás: las del fondo son las menos recientes.
+        for w in wins.iter().rev() {
+            if !known.iter().any(|k| k.eq_ignore_ascii_case(&w.key)) {
+                known.push(w.key.clone());
+            }
+            used.entry(w.key.to_lowercase()).or_insert_with(|| {
+                self.turn += 1;
+                self.turn
+            });
+        }
+        if let Some(w) = wins.iter().find(|w| w.hwnd == self.active) {
+            self.turn += 1;
+            used.insert(w.key.to_lowercase(), self.turn);
         }
         self.sync_items()
     }
@@ -862,8 +1054,9 @@ impl App {
     pub fn step(&mut self) -> Result<()> {
         let dt = self.last.elapsed().as_secs_f32().min(0.05);
         self.last = Instant::now();
-        let s = self.scale;
-        let mut busy = false;
+        let scaling = self.grow != 1.0;
+        let mut busy = approach(&mut self.grow, 1.0, dt, 14.0);
+        let s = self.scale * self.grow;
 
         let hover = self.hovered();
         let on_icon = hover.is_some_and(|i| self.items[i].icon > 0.0);
@@ -932,8 +1125,14 @@ impl App {
 
         // 3. Colocar.
         let dock_h = DOCK_H * s;
-        let top = (STAGE_H - MARGIN) * s - dock_h;
-        let dx = left + shift - PAD * s;
+        // Más pequeño, queda centrado en el espacio que ya tenía reservado.
+        let top = (STAGE_H - MARGIN - DOCK_H / 2.0) * self.base - dock_h / 2.0;
+        let (wide, side) = (grown + 2.0 * PAD * s, SIDE * self.base / 2.0);
+        let edge = (full - self.room()) / 2.0 + side;
+        let mut dx = left + shift - PAD * s;
+        if wide <= full - 2.0 * edge {
+            dx = dx.clamp(edge, full - edge - wide);
+        }
         self.dock_rect = (dx, top, grown + 2.0 * PAD * s, dock_h);
         self.dock.place(dx.round(), top.round(), self.dock_rect.2.round(), dock_h.round())?;
         let mut x = PAD * s;
@@ -980,6 +1179,14 @@ impl App {
             i.rect = (dx + x, top + y, w, hh);
             i.layer.SetOffset(Vector3 { X: x_now, Y: y, Z: 0.0 })?;
             i.layer.SetOpacity(i.appear)?;
+            if scaling {
+                // Lo dibujado al tamaño final se estira hasta que termina la animación.
+                i.dot.SetSize(Vector2 { X: (14.0 * s).ceil(), Y: (4.0 * s).ceil() })?;
+                if !is_icon {
+                    i.face.SetSize(Vector2 { X: (i.target * s).ceil(), Y: dock_h.ceil() })?;
+                    i.glow.SetSize(Vector2 { X: ((i.target + 8.0) * s).ceil(), Y: ((DOCK_H - 12.0) * s).ceil() })?;
+                }
+            }
             // Mientras se despliega o recoge, el contenido se descubre sin deformarse.
             let resizing = (i.width - i.target).abs() > 0.5;
             if resizing {
@@ -1025,7 +1232,7 @@ impl App {
     }
 
     fn to_screen(&self, x: f32, y: f32, w: f32, hh: f32) -> RECT {
-        let oy = self.mon.bottom - (STAGE_H * self.scale) as i32;
+        let oy = self.mon.bottom - (STAGE_H * self.base) as i32;
         let (l, t) = (self.mon.left + x.round() as i32, oy + y.round() as i32);
         RECT { left: l, top: t, right: l + w.round() as i32, bottom: t + hh.round() as i32 }
     }
@@ -1046,6 +1253,10 @@ impl App {
         match k {
             Kind::Start => "Inicio".into(),
             Kind::App(k) => wl::app_name(k),
+            Kind::More => match self.extra.len() {
+                1 => "1 app más".into(),
+                n => format!("{n} apps más"),
+            },
             Kind::Session => match self.claude.sessions.first() {
                 Some(s) if s.pid.is_some() => format!("Ir a «{}»", s.title),
                 Some(s) => format!("Reanudar «{}»", s.title),
@@ -1352,7 +1563,7 @@ impl App {
             Event::DisplayChanged => {
                 let (m, s) = monitor();
                 let s = s * self.cfg.size;
-                if (m, s) != (self.mon, self.scale) {
+                if (m, s) != (self.mon, self.base) {
                     self.relayout(m, s)?;
                 } else if self.cfg.hide_taskbar {
                     self.place_stage();
@@ -1384,7 +1595,7 @@ impl App {
     fn track_mouse(&mut self) {
         let mut p = POINT::default();
         if unsafe { GetCursorPos(&mut p) }.is_ok() {
-            let oy = self.mon.bottom - (STAGE_H * self.scale) as i32;
+            let oy = self.mon.bottom - (STAGE_H * self.base) as i32;
             self.mouse = Some(((p.x - self.mon.left) as f32, (p.y - oy) as f32));
         }
     }
@@ -1432,7 +1643,9 @@ impl App {
             for i in &mut self.items {
                 i.from = Some(i.home + i.shift);
             }
-            self.cfg.order = blocks.into_iter().map(|b| b.0).collect();
+            let mut before: Vec<String> = self.desired().iter().filter_map(|(k, ..)| order_id(k).map(String::from)).collect();
+            before.dedup();
+            self.cfg.order = fit::merge(&before, blocks.into_iter().map(|b| b.0).collect());
             self.sync_items()?;
         }
         Ok(())
@@ -1466,7 +1679,7 @@ impl App {
         self.drop_popup();
         let _ = self.gfx.root.Children()?.RemoveAll();
         self.items.clear();
-        (self.mon, self.scale) = (mon, scale);
+        (self.mon, self.base, self.scale, self.grow) = (mon, scale, scale, 1.0);
         self.dock = Glass::new(&self.gfx, &self.gfx.root, 20.0 * scale, scale, self.cfg.tint)?;
         self.tip = self.gfx.sprite(&self.gfx.root)?;
         self.tip.SetOpacity(0.0)?;
@@ -1529,7 +1742,7 @@ impl App {
             self.wake();
         }
         let old = |i: &Item| self.widgets().iter().any(|w| w.0 == i.kind && w.2 != i.sig);
-        if self.items.iter().any(|i| i.kind == Kind::Clock && i.sig != now || i.kind == Kind::Spotify && old(i)) {
+        if self.items.iter().any(|i| i.kind == Kind::Clock && i.sig != now || i.kind == Kind::Spotify && i.icon == 0.0 && old(i)) {
             self.sync_items()?;
         }
         Ok(())
@@ -1614,6 +1827,7 @@ impl App {
                     }
                 }
             }
+            Kind::More => self.more_menu(),
             Kind::Spotify => self.click_spotify(),
             Kind::YouTube => self.click_youtube(),
             Kind::WhatsApp => self.open_or_focus(Kind::WhatsApp, WHATSAPP),
@@ -1640,6 +1854,26 @@ impl App {
             Kind::Sep => {}
         }
         Ok(true)
+    }
+
+    /// Las apps que no caben: una entrada por ventana, o la app si no tiene ninguna.
+    fn more_menu(&mut self) {
+        let mut rows: Vec<(String, Option<isize>, String)> = vec![];
+        for k in &self.extra {
+            let name = wl::app_name(k);
+            let wins: Vec<&Win> = self.wins.iter().filter(|w| w.key.eq_ignore_ascii_case(k)).collect();
+            match wins.as_slice() {
+                [] => rows.push((k.clone(), None, name)),
+                [w] => rows.push((k.clone(), Some(w.hwnd), name)),
+                many => rows.extend(many.iter().map(|w| (k.clone(), Some(w.hwnd), format!("{name}: {}", w.title)))),
+            }
+        }
+        let e: Vec<(u32, String)> = rows.iter().enumerate().map(|(i, r)| (i as u32 + 1, r.2.clone())).collect();
+        match (self.menu(&e) as usize).checked_sub(1).and_then(|i| rows.get(i)) {
+            Some((_, Some(w), _)) => wl::activate(h(*w)),
+            Some((k, None, _)) => wl::launch(k),
+            None => {}
+        }
     }
 
     fn start_app(&mut self, key: &str) {
@@ -1754,6 +1988,7 @@ impl App {
                 }
                 return Ok(true);
             }
+            Some(Kind::More) => self.more_menu(),
             Some(Kind::Session) => {
                 let list = self.claude.sessions.clone();
                 for (i, s) in list.iter().enumerate() {
