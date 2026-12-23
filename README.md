@@ -110,6 +110,10 @@ It requires Windows 11. The installer asks for your language: English, Spanish, 
 Liquid Dock copies the apps pinned
 to your taskbar and only enables the widgets for apps you have installed.
 
+**Is it really this code?** From version 0.13.1 on, GitHub builds the installer from this repository, in public, and certifies
+where it came from. To check your download with the [GitHub CLI](https://cli.github.com):
+`gh attestation verify Instalar-Liquid-Dock.exe --repo CarlosAlvarez96/liquid-dock`
+
 **Want the regular taskbar back?** Click the gear next to the clock, then **Quit Liquid Dock**.
 To remove it completely, open the installer again and choose **Uninstall Liquid Dock**, or go to
 Settings → Apps → Installed apps → Liquid Dock → Uninstall.
@@ -204,7 +208,8 @@ cargo build --release
 target\release\liquid-dock.exe
 ```
 
-The installer is built with [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\liquid-dock.iss`.
+The installer also needs [Inno Setup 6](https://jrsoftware.org/isinfo.php). This is what GitHub runs for every version:
+`powershell -ExecutionPolicy Bypass -File instalador\crear.ps1`
 
 To try it without hiding the taskbar: `liquid-dock.exe --keep-taskbar`. To take screenshots with made-up data:
 `liquid-dock.exe --demo` (add `--ancho 1280 --apps 20` to simulate a narrow screen and many apps).

@@ -110,6 +110,10 @@ Necesitas Windows 11. El instalador te pregunta el idioma: español, inglés, po
 Liquid Dock copia las apps que tengas ancladas en la barra de tareas y activa solo los widgets
 de las apps que tengas instaladas.
 
+**¿Sale de verdad de este código?** Desde la versión 0.13.1, el instalador lo crea GitHub a partir de este repositorio, a la vista
+de todos, y certifica su origen. Para comprobar tu descarga con [GitHub CLI](https://cli.github.com):
+`gh attestation verify Instalar-Liquid-Dock.exe --repo CarlosAlvarez96/liquid-dock`
+
 **¿Quieres volver a la barra de siempre?** Pulsa el engranaje, junto al reloj, y **Salir de Liquid Dock**.
 Para quitarlo del todo, vuelve a abrir el instalador y elige **Desinstalar Liquid Dock**, o ve a Configuración → Aplicaciones → Aplicaciones instaladas → Liquid Dock → Desinstalar.
 
@@ -204,7 +208,8 @@ cargo build --release
 target\release\liquid-dock.exe
 ```
 
-El instalador se genera con [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe instalador\liquid-dock.iss`.
+El instalador necesita además [Inno Setup 6](https://jrsoftware.org/isinfo.php). Esto es lo que ejecuta GitHub en cada versión:
+`powershell -ExecutionPolicy Bypass -File instalador\crear.ps1`
 
 Para probar sin ocultar la barra: `liquid-dock.exe --keep-taskbar`. Para hacer capturas con datos inventados:
 `liquid-dock.exe --demo` (con `--ancho 1280 --apps 20` simula una pantalla estrecha y muchas apps).
