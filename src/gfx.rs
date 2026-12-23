@@ -1,5 +1,5 @@
 //! Composición (cristal, capas) y dibujo 2D de cada pieza.
-use crate::glass::Theme;
+use crate::glass::{Theme, SHINE};
 use crate::windows_list::Pixels;
 use windows::core::{w, Interface, Result, HSTRING};
 use windows::Foundation::Size;
@@ -20,12 +20,14 @@ use windows_numerics::{Matrix3x2, Vector2, Vector3};
 
 pub type Rgba = [f32; 4];
 pub const WHITE: Rgba = [1.0, 1.0, 1.0, 0.96];
-pub const DIM: Rgba = [1.0, 1.0, 1.0, 0.66];
+pub const DIM: Rgba = [1.0, 1.0, 1.0, 0.82];
 pub const FAINT: Rgba = [1.0, 1.0, 1.0, 0.16];
 pub const CORAL: Rgba = [0.95, 0.55, 0.42, 1.0];
 pub const GREEN: Rgba = [0.40, 0.86, 0.55, 1.0];
 pub const AMBER: Rgba = [0.98, 0.76, 0.35, 1.0];
 pub const BLUE: Rgba = [0.36, 0.67, 1.0, 1.0];
+/// Rojo para textos pequeños; el otro es para marcas.
+pub const ROSE: Rgba = [1.0, 0.78, 0.78, 1.0];
 pub const RED: Rgba = [0.98, 0.42, 0.42, 1.0];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -54,7 +56,7 @@ fn themed(c: Rgba, light: bool) -> Rgba {
         CORAL => [0.80, 0.36, 0.22, 1.0],
         GREEN => [0.10, 0.55, 0.28, 1.0],
         AMBER => [0.72, 0.45, 0.0, 1.0],
-        RED => [0.80, 0.16, 0.18, 1.0],
+        RED | ROSE => [0.70, 0.13, 0.16, 1.0],
         BLUE => [0.10, 0.44, 0.88, 1.0],
         _ => c,
     }
@@ -367,9 +369,9 @@ impl Glass {
         shape.Shapes()?.Append(&tinted)?;
         let shine = c.CreateSpriteShapeWithGeometry(&geo)?;
         shine.SetFillBrush(&gradient(&[
-            (0.0, [1.0, 1.0, 1.0, 0.20]),
-            (0.45, [1.0, 1.0, 1.0, 0.07]),
-            (1.0, [1.0, 1.0, 1.0, 0.03]),
+            (0.0, [1.0, 1.0, 1.0, SHINE[0]]),
+            (0.45, [1.0, 1.0, 1.0, SHINE[1]]),
+            (1.0, [1.0, 1.0, 1.0, SHINE[2]]),
         ])?)?;
         shine.SetStrokeBrush(&gradient(&[
             (0.0, [1.0, 1.0, 1.0, 0.55]),

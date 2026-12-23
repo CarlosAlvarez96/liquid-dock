@@ -20,7 +20,7 @@
 
 Liquid Dock replaces the taskbar with a translucent dock that is only as wide as its contents.
 It is written in Rust on top of the Windows graphics APIs: no Electron, no WebView, no telemetry.
-On the machine it is developed on, it uses about 70 MB of RAM and less than 1% of one core when idle.
+On the machine it is developed on, it uses about 100 MB of RAM and less than 1% of one core when idle.
 
 ## Highlights
 
@@ -68,6 +68,7 @@ Claude Code usage, nearby Wi-Fi networks and preferences, all in the same glass.
 | 🎵 **Spotify** | An icon that expands into cover art, progress and controls while music is playing. |
 | 💬 **WhatsApp** | A carousel of pending messages. The text only shows on hover. |
 | 🎮 **Steam** | Your last three games, one click away. |
+| 🗑️ **Recycle bin** | Optional: see at a glance if it is empty, open it, empty it or drop files on it. Turn it on in the gear. |
 
 **Control center**
 
@@ -124,6 +125,7 @@ Liquid Dock will not run on that machine; we do not recommend turning it off jus
 | YouTube | Open | Subscriptions, watch later, remove | |
 | WhatsApp | Open | Remove | Wheel: switch message |
 | Game | Play | Library, open Steam, remove | |
+| Recycle bin | Open | Open, empty, remove | Drop files on it to delete them |
 | Volume | Panel: master volume, sound output, per-app mixer | Mute, settings | Wheel: up or down. Middle click: mute |
 | Network | Wi-Fi panel: switch, nearby networks, connect to saved ones | Network settings | |
 | Bluetooth | Panel: switch, connect or disconnect headphones and speakers | Settings, remove | Middle click: connect or disconnect, if you have just one |
@@ -160,6 +162,7 @@ If you uninstall Liquid Dock, remove that line too.
 | `tint` | `0.22` | Glass opacity, from `0` to `1` |
 | `start_icon` | `"azul"` (blue) | Also `"loseta"` (glass tile) or `"puntos"` (dots) |
 | `hidden` | `[]` | Widgets you have removed: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
+| `extras` | `[]` | Optional widgets you have turned on: `papelera` (recycle bin) |
 | `order` | | Order of apps and widgets; saved when you drag them |
 | `pins` | | `.exe` paths or app identifiers |
 | `hide_taskbar` | `true` | Hide the Windows taskbar (requires restarting the dock) |
@@ -209,6 +212,7 @@ To try it without hiding the taskbar: `liquid-dock.exe --keep-taskbar`. To take 
 | `fit.rs` | What to fold, shrink or hide when not everything fits |
 | `gfx.rs`, `glass.rs` | Composition, glass and drawing |
 | `feeds.rs` | Spotify, WhatsApp and Steam |
+| `drop.rs` | Dropping files on the recycle bin |
 | `claude.rs` | Sessions, tokens and limits |
 | `taskbar.rs`, `tray.rs` | Windows taskbar, reserved space and tray |
 | `windows_list.rs`, `system.rs` | Windows, icons, network and volume |

@@ -41,6 +41,8 @@ pub enum Event {
     Outside,
     Move(isize, i32, i32),
     Leave(isize),
+    /// Se arrastran archivos de otra ventana por encima del dock.
+    Files(bool),
     LeftDown(isize),
     LeftUp(isize, i32, i32),
     Double(isize, i32, i32),
@@ -66,6 +68,7 @@ enum Kind {
     YouTube,
     WhatsApp,
     Game(String),
+    Trash,
     Sep,
     Session,
     Usage,
@@ -189,6 +192,8 @@ pub struct App {
     panel_down: Option<wl::Panel>,
     bt: bluetooth::State,
     radio: std::sync::mpsc::Sender<bluetooth::Command>,
+    trash: i64,
+    files: bool,
     wifi: wifi::State,
     wlan: std::sync::mpsc::Sender<wifi::Command>,
     /// Apartado desplegado del panel abierto.
@@ -224,10 +229,21 @@ pub struct App {
     cfg_time: Option<std::time::SystemTime>,
 }
 
+/// Dibuja un icono centrado en un hueco de `big`, con el mismo peso visual que los demás.
+fn even_image(p: &crate::gfx::Painter, i: &Pixels, big: f32) {
+    let f = (big / i.w as f32).min(big / i.h as f32);
+    let (x, y, w, h) = wl::visible(i).unwrap_or((0.0, 0.0, 1.0, 1.0));
+    // Proporciones respecto al hueco: un icono que no es cuadrado ya llega encogido.
+    let (iw, ih) = (i.w as f32 * f, i.h as f32 * f);
+    let e = wl::even(w * iw / big, h * ih / big);
+    let (iw, ih) = (iw * e, ih * e);
+    p.image(i, big / 2.0 - (x + w / 2.0) * iw, big / 2.0 - (y + h / 2.0) * ih, iw, ih)
+}
+
 /// Separación adicional tras cada elemento: los iconos respiran más.
 fn extra_gap(k: &Kind) -> f32 {
     match k {
-        Kind::App(_) | Kind::More | Kind::Start | Kind::Spotify | Kind::YouTube | Kind::WhatsApp | Kind::Game(_) => 6.0,
+        Kind::App(_) | Kind::More | Kind::Start | Kind::Spotify | Kind::YouTube | Kind::WhatsApp | Kind::Trash | Kind::Game(_) => 6.0,
         Kind::Sep => 5.0,
         _ => 0.0,
     }
@@ -241,6 +257,7 @@ fn order_id(k: &Kind) -> Option<&str> {
         Kind::YouTube => Some("youtube"),
         Kind::WhatsApp => Some("whatsapp"),
         Kind::Game(_) => Some("steam"),
+        Kind::Trash => Some("papelera"),
         _ => None,
     }
 }
@@ -335,9 +352,11 @@ const GLASS: &str = "Cristal";
 const START_ICON: &str = "Icono de Inicio";
 const WIDGET_LIST: &str = "Widgets";
 const MIXER: &str = "Mezclador";
-const WIDGETS: [(&str, &str); 6] = [
+/// Apagados de serie: se activan en el engranaje.
+const OPTIONAL: [&str; 1] = ["papelera"];
+const WIDGETS: [(&str, &str); 7] = [
     ("claude", "Claude Code"), ("spotify", "Spotify"), ("youtube", "YouTube"), ("whatsapp", "WhatsApp"), ("steam", "Steam"),
-    ("bluetooth", "Bluetooth"),
+    ("bluetooth", "Bluetooth"), ("papelera", "Papelera"),
 ];
 const SIZES: [u32; 6] = [60, 70, 80, 90, 100, 120];
 const START_ICONS: [(&str, &str); 3] = [("azul", "Azul"), ("loseta", "Loseta de cristal"), ("puntos", "Puntos")];
@@ -388,6 +407,8 @@ impl App {
             mouse: None,
             mx: 0.0,
             zoom: 0.0,
+            trash: 0,
+            files: false,
             pressed: None,
             press_x: 0.0,
             drag: None,
@@ -451,6 +472,7 @@ impl App {
     // ---------------------------------------------------------------- contenido
 
     fn desired(&self) -> Vec<(Kind, f32, String)> {
+        crate::WATCH_TRASH.store(self.shown("papelera"), std::sync::atomic::Ordering::Relaxed);
         let icon = self.cfg.icon_size;
         let mut v = vec![];
         if self.shown("claude") {
@@ -706,13 +728,7 @@ impl App {
         self.gfx.paint(&it.face, big, big, self.scale, |p| {
             match &px {
                 Some(i) => {
-                    let f = (big / i.w as f32).min(big / i.h as f32);
-                    let (x, y, w, h) = wl::visible(i).unwrap_or((0.0, 0.0, 1.0, 1.0));
-                    // Proporciones respecto al hueco: un icono que no es cuadrado ya llega encogido.
-                    let (iw, ih) = (i.w as f32 * f, i.h as f32 * f);
-                    let e = wl::even(w * iw / big, h * ih / big);
-                    let (iw, ih) = (iw * e, ih * e);
-                    p.image(i, big / 2.0 - (x + w / 2.0) * iw, big / 2.0 - (y + h / 2.0) * ih, iw, ih)
+                    even_image(p, i, big)
                 }
                 None => {
                     p.rounded(big * 0.055, big * 0.055, big * 0.89, big * 0.89, big * 0.2, FAINT);
@@ -752,6 +768,7 @@ impl App {
                 "steam" => v.extend(
                     self.games.iter().map(|g| (Kind::Game(g.id.clone()), GAME_W, format!("{}", g.art.is_some()))),
                 ),
+                "papelera" => v.push((Kind::Trash, icon, format!("{}", self.trash > 0))),
                 _ => {}
             }
         }
@@ -772,6 +789,9 @@ impl App {
 
     /// Un widget sale si su app está instalada y el usuario no lo ha quitado.
     fn shown(&self, widget: &str) -> bool {
+        if OPTIONAL.contains(&widget) {
+            return self.cfg.extras.iter().any(|e| e == widget);
+        }
         self.has_app(widget) && !self.cfg.hidden.iter().any(|h| h == widget)
     }
 
@@ -783,7 +803,7 @@ impl App {
 
     fn icon_height(&self, k: &Kind, width: f32) -> f32 {
         match k {
-            Kind::App(_) | Kind::More | Kind::Start | Kind::YouTube => self.cfg.icon_size,
+            Kind::App(_) | Kind::More | Kind::Start | Kind::YouTube | Kind::Trash => self.cfg.icon_size,
             Kind::Game(_) => GAME_H,
             Kind::Spotify | Kind::WhatsApp if width == self.cfg.icon_size => self.cfg.icon_size,
             _ => 0.0,
@@ -890,6 +910,14 @@ impl App {
                 })
             }
             Kind::Spotify if it.icon > 0.0 => self.draw_app_icon(it, &crate::feeds::spotify(), 0),
+            Kind::Trash => {
+                let big = self.cfg.icon_size * self.cfg.zoom;
+                let px = wl::trash_icon(self.trash > 0, (big * s).ceil() as i32);
+                self.gfx.paint(&it.face, big, big, s, |p| match &px {
+                    Some(i) => even_image(p, i, big),
+                    None => p.glyph("\u{E74D}", 0.0, 0.0, big, big, big * 0.7, WHITE),
+                })
+            }
             Kind::YouTube => {
                 let big = self.cfg.icon_size * self.cfg.zoom;
                 self.gfx.paint(&it.face, big, big, s, |p| {
@@ -1210,6 +1238,7 @@ impl App {
         let shift = if self.zoom > 0.0 { self.mx.clamp(left, left + sum) - at.unwrap_or(n - GAP * s) } else { 0.0 };
 
         // 3. Colocar.
+        let mut trash = None;
         let dock_h = DOCK_H * s;
         // Más pequeño, queda centrado en el espacio que ya tenía reservado.
         let top = (STAGE_H - MARGIN - DOCK_H / 2.0) * self.base - dock_h / 2.0;
@@ -1263,6 +1292,10 @@ impl App {
             }
             overflow = overflow.max(-y);
             i.rect = (dx + x, top + y, w, hh);
+            if i.kind == Kind::Trash && !i.dying {
+                let l = self.mon.left + i.rect.0 as i32;
+                trash = Some((l, l + w as i32));
+            }
             i.layer.SetOffset(Vector3 { X: x_now, Y: y, Z: 0.0 })?;
             i.layer.SetOpacity(i.appear)?;
             if scaling {
@@ -1298,6 +1331,7 @@ impl App {
             }
             x += w + cells[idx].1;
         }
+        crate::drop::set_trash(trash);
 
         busy |= self.step_slide(hover, dt)?;
         busy |= self.step_tip(hover)?;
@@ -1349,6 +1383,11 @@ impl App {
                 None => "Abrir Claude Code".into(),
             },
             Kind::YouTube => "YouTube".into(),
+            Kind::Trash => match self.trash {
+                0 => "Papelera vacía".into(),
+                1 => "Papelera: 1 elemento".into(),
+                n => format!("Papelera: {n} elementos"),
+            },
             Kind::Spotify => match &self.playing {
                 Some(t) if t.artist.is_empty() => t.title.clone(),
                 Some(t) => format!("{} — {}", t.title, t.artist),
@@ -1387,7 +1426,7 @@ impl App {
             return Ok(false);
         };
         let kind = self.items[i].kind.clone();
-        if self.tip_for.as_ref() != Some(&kind) || matches!(kind, Kind::Vol | Kind::WhatsApp | Kind::Spotify) {
+        if self.tip_for.as_ref() != Some(&kind) || matches!(kind, Kind::Vol | Kind::WhatsApp | Kind::Spotify | Kind::Trash) {
             let t = self.tip_label(&kind);
             if t != self.tip_text {
                 self.tip_w = (self.gfx.text_width(&t, 12.5, false) + 24.0).min(420.0);
@@ -1433,7 +1472,7 @@ impl App {
     fn open_popup(&mut self, kind: PopKind, anchor: Kind, rows: Vec<Body>, pick: Option<Pick>) -> Result<()> {
         wl::close_panel();
         self.drop_popup();
-        let glass = Glass::new(&self.gfx, &self.gfx.root, 18.0 * self.panel_scale(), self.panel_scale(), glass::theme(&self.cfg.theme), (self.cfg.tint + 0.25).min(1.0))?;
+        let glass = Glass::new(&self.gfx, &self.gfx.root, 18.0 * self.panel_scale(), self.panel_scale(), glass::theme(&self.cfg.theme), (self.cfg.tint + glass::LIFT).min(1.0))?;
         glass.visual.SetOpacity(0.0)?;
         let face = self.gfx.sprite(&glass.visual)?;
         let clip = self.gfx.compositor.CreateInsetClip()?;
@@ -1653,6 +1692,16 @@ impl App {
                     }
                 }
             }
+            Event::Files(on) => {
+                self.files = on;
+                if on {
+                    self.track_mouse();
+                } else {
+                    self.mouse = None;
+                }
+                self.wake();
+            }
+            Event::Leave(w) if w == input && self.files => {}
             Event::Leave(w) if w == input && self.pressed.is_some() && self.left_down() => {}
             Event::Leave(w) if w == input => {
                 self.mouse = None;
@@ -1753,7 +1802,7 @@ impl App {
                 let d = self.shared.lock().unwrap().clone();
                 (self.claude, self.net, self.vol) = (d.claude, d.net, d.vol);
                 (self.playing, self.games, self.bt) = (d.playing, d.games, d.bluetooth);
-                (self.battery, self.installed, self.wifi) = (d.battery, d.installed, d.wifi);
+                (self.battery, self.installed, self.wifi, self.trash) = (d.battery, d.installed, d.wifi, d.trash);
                 if d.messages != self.messages {
                     self.messages = d.messages;
                     (self.slide, self.slide_to, self.slide_at) = (0.0, 0.0, Instant::now());
@@ -2301,6 +2350,10 @@ impl App {
             Kind::More => self.more_menu()?,
             Kind::Spotify => self.click_spotify(),
             Kind::YouTube => self.click_youtube(),
+            Kind::Trash => {
+                wl::open(wl::TRASH);
+                self.bounce(Kind::Trash);
+            }
             Kind::WhatsApp => self.open_or_focus(Kind::WhatsApp, WHATSAPP),
             Kind::Game(id) => {
                 wl::open(&format!("steam://rungameid/{id}"));
@@ -2536,6 +2589,21 @@ impl App {
                     Ok(())
                 })
             }
+            Kind::Trash => {
+                let mut rows = vec![row(1, "Abrir papelera")];
+                if self.trash > 0 {
+                    rows.push(row(2, "Vaciar papelera…"));
+                }
+                rows.extend([Body::Line, remove()]);
+                self.menu(k, rows, |a, c| {
+                    match c {
+                        1 => wl::open(wl::TRASH),
+                        2 => wl::empty_trash(),
+                        _ => a.toggle_widget("papelera")?,
+                    }
+                    Ok(())
+                })
+            }
             Kind::WhatsApp => self.menu(k, vec![row(1, "Abrir WhatsApp"), remove()], |a, c| {
                 match c {
                     1 => a.open_or_focus(Kind::WhatsApp, WHATSAPP),
@@ -2587,10 +2655,12 @@ impl App {
     }
 
     fn toggle_widget(&mut self, id: &str) -> Result<()> {
-        if self.cfg.hidden.iter().any(|w| w == id) {
-            self.cfg.hidden.retain(|w| w != id);
+        // En unos se guarda que se han quitado; en los opcionales, que se han puesto.
+        let list = if OPTIONAL.contains(&id) { &mut self.cfg.extras } else { &mut self.cfg.hidden };
+        if list.iter().any(|w| w == id) {
+            list.retain(|w| w != id);
         } else {
-            self.cfg.hidden.push(id.into());
+            list.push(id.into());
         }
         self.cfg.save();
         self.sync_items()

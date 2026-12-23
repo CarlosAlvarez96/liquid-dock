@@ -1,6 +1,6 @@
 //! Paneles del dock: filas que se dibujan y responden igual en todos.
 use crate::windows_list::Pixels;
-use crate::gfx::{Align, Painter, BLUE, DIM, FAINT, RED, WHITE};
+use crate::gfx::{Align, Painter, BLUE, DIM, FAINT, ROSE, WHITE};
 use std::collections::HashMap;
 
 pub const W: f32 = 310.0;
@@ -198,7 +198,7 @@ pub fn draw(p: &Painter, rows: &[Body], wide: f32, hot: Option<&Act>, icons: &Ha
                     right -= 8.0;
                 }
                 let room = i.detail.chars().count() as f32 * 6.4;
-                let c = if i.failed { RED } else { DIM };
+                let c = if i.failed { ROSE } else { DIM };
                 p.text(&i.detail, right - room, y, room, h, 11.0, false, Align::Right, c);
                 let c = if i.act.is_some() || i.current { WHITE } else { DIM };
                 p.text(&i.text, x, y, right - room - 6.0 - x, h, 12.5, i.current, Align::Left, c);

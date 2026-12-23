@@ -20,7 +20,7 @@
 
 Liquid Dock sustituye la barra de tareas por un dock translúcido que ocupa solo lo que ocupa su contenido.
 Está escrito en Rust sobre las API gráficas de Windows: sin Electron, sin WebView y sin telemetría.
-En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un núcleo en reposo.
+En el equipo donde se desarrolla usa unos 100 MB de RAM y menos del 1 % de un núcleo en reposo.
 
 ## Lo mejor, en movimiento
 
@@ -68,6 +68,7 @@ El consumo de Claude Code, las redes wifi cercanas y las preferencias, con el mi
 | 🎵 **Spotify** | Un icono que se despliega con portada, progreso y controles cuando hay música. |
 | 💬 **WhatsApp** | Carrusel de mensajes pendientes. El texto solo aparece al pasar el ratón. |
 | 🎮 **Steam** | Tus tres últimos juegos, a un clic. |
+| 🗑️ **Papelera** | Opcional: ve de un vistazo si está vacía, ábrela, vacíala o suelta archivos encima. Se activa en el engranaje. |
 
 **Centro de control**
 
@@ -123,6 +124,7 @@ sin firmar. En ese equipo no podrás usar Liquid Dock; no recomendamos desactiva
 | YouTube | Abrir | Suscripciones, ver más tarde, quitar | |
 | WhatsApp | Abrir | Quitar | Rueda: cambiar de mensaje |
 | Juego | Jugar | Biblioteca, abrir Steam, quitar | |
+| Papelera | Abrir | Abrir, vaciar, quitar | Suelta archivos encima para eliminarlos |
 | Volumen | Panel: volumen general, salida de sonido, mezclador por app | Silenciar, ajustes | Rueda: subir o bajar. Clic central: silenciar |
 | Red | Panel del wifi: interruptor, redes cercanas, conectar a las guardadas | Configuración de red | |
 | Bluetooth | Panel: interruptor, conectar o desconectar auriculares y altavoces | Ajustes, quitar | Clic central: conectar o desconectar, si solo tienes uno |
@@ -159,6 +161,7 @@ Si desinstalas Liquid Dock, quita también esa línea.
 | `tint` | `0.22` | Opacidad del cristal, de `0` a `1` |
 | `start_icon` | `"azul"` | También `"loseta"` o `"puntos"` |
 | `hidden` | `[]` | Widgets que has quitado: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
+| `extras` | `[]` | Widgets opcionales que has activado: `papelera` |
 | `order` | | Orden de apps y widgets; se guarda al arrastrarlos |
 | `pins` | | Rutas de `.exe` o identificadores de app |
 | `hide_taskbar` | `true` | Ocultar la barra de Windows (requiere reiniciar el dock) |
@@ -209,6 +212,7 @@ Para probar sin ocultar la barra: `liquid-dock.exe --keep-taskbar`. Para hacer c
 | `fit.rs` | Qué recoger, encoger o esconder cuando no cabe todo |
 | `gfx.rs`, `glass.rs` | Composición, cristal y dibujo |
 | `feeds.rs` | Spotify, WhatsApp y Steam |
+| `drop.rs` | Soltar archivos en la papelera |
 | `claude.rs` | Sesiones, tokens y límites |
 | `taskbar.rs`, `tray.rs` | Barra de Windows, espacio reservado y bandeja |
 | `windows_list.rs`, `system.rs` | Ventanas, iconos, red y volumen |

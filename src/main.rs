@@ -4,6 +4,7 @@ mod app;
 mod bluetooth;
 mod claude;
 mod config;
+mod drop;
 mod feeds;
 mod fit;
 mod gfx;
@@ -48,7 +49,11 @@ pub struct Data {
     pub wifi: wifi::State,
     pub battery: Option<system::Battery>,
     pub installed: feeds::Installed,
+    /// Elementos en la papelera; solo se cuentan si su widget está activado.
+    pub trash: i64,
 }
+
+pub static WATCH_TRASH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub type Shared = Arc<Mutex<Data>>;
 
 const WM_WORKER: u32 = WM_APP + 1;
@@ -207,6 +212,10 @@ fn workers(shared: Shared, commands: Receiver<feeds::Command>, radio: Receiver<b
         for n in 0u32.. {
             let vol = system::volume();
             publish(&s, hwnd, |d| d.vol = vol);
+            if n % 4 == 0 && WATCH_TRASH.load(std::sync::atomic::Ordering::Relaxed) {
+                let t = windows_list::trash_count();
+                publish(&s, hwnd, |d| d.trash = t);
+            }
             if n % 8 == 0 {
                 let (net, c, b) = (system::network(), reader.poll(), system::battery());
                 publish(&s, hwnd, |d| (d.net, d.claude, d.battery) = (net, c, b));
@@ -319,6 +328,8 @@ fn run() -> Result<()> {
             SetLayeredWindowAttributes(w, COLORREF(0), 1, LWA_ALPHA)?;
         }
         INPUT_WND.with_borrow_mut(|w| *w = input.0 as isize);
+        // Si falla, el dock funciona igual; solo no se podrán soltar archivos.
+        let _ = drop::register(input);
 
         if cfg.hide_taskbar {
             use std::os::windows::process::CommandExt;

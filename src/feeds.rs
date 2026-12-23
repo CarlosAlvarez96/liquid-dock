@@ -426,5 +426,6 @@ pub fn demo() -> crate::Data {
         battery: Some(crate::system::Battery { percent: 76, charging: false }),
         installed: Installed { claude: true, spotify: true, whatsapp: true, steam: true },
         vol: crate::system::Volume { level: 0.6, muted: false, present: true },
+        trash: 3,
     }
 }

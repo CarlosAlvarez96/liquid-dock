@@ -188,6 +188,41 @@ pub fn app_icon(key: &str, size: i32) -> Option<Pixels> {
     }
 }
 
+pub const TRASH: &str = "shell:RecycleBinFolder";
+
+/// Papelera de Windows, vacía o con papeles.
+pub fn trash_icon(full: bool, size: i32) -> Option<Pixels> {
+    unsafe {
+        let dll = HSTRING::from(format!("{}\\System32\\imageres.dll", std::env::var("SystemRoot").unwrap_or_default()));
+        let mut icon = HICON::default();
+        // En la palabra baja va el tamaño del icono grande, el único que se pide.
+        SHDefExtractIconW(&dll, if full { -54 } else { -55 }, 0, Some(&mut icon), None, size as u32).ok().ok()?;
+        if icon.is_invalid() {
+            return None;
+        }
+        icon_pixels(icon, size)
+    }
+}
+
+/// Elementos que hay en la papelera, entre todos los discos.
+pub fn trash_count() -> i64 {
+    let mut i = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = SHQueryRecycleBinW(None, &mut i);
+    }
+    i.i64NumItems
+}
+
+/// Windows pide confirmación antes de borrar nada.
+pub fn empty_trash() {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    std::thread::spawn(|| unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _ = SHEmptyRecycleBinW(None, None, 0);
+        CoUninitialize();
+    });
+}
+
 /// Icono que la propia ventana anuncia; el del archivo es genérico si no es un .exe (p. ej. instaladores).
 pub fn window_icon(hwnd: HWND, size: i32) -> Option<Pixels> {
     unsafe {
