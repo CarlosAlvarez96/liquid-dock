@@ -43,7 +43,33 @@ fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
     }
 }
 
+/// Con `--demo` el sonido es inventado: ni se ven los dispositivos y apps reales ni se toca su volumen.
+struct Fake {
+    vol: Volume,
+    apps: Vec<AppSound>,
+    outputs: Vec<Output>,
+}
+
+fn fake() -> Option<std::sync::MutexGuard<'static, Fake>> {
+    static FAKE: std::sync::OnceLock<Option<std::sync::Mutex<Fake>>> = std::sync::OnceLock::new();
+    let f = FAKE.get_or_init(|| {
+        std::env::args().any(|a| a == "--demo").then(|| {
+            let app = |key: String, level| AppSound { key, level, muted: false };
+            let out = |name: &str, current| Output { id: name.into(), name: name.into(), current };
+            std::sync::Mutex::new(Fake {
+                vol: Volume { level: 0.6, muted: false, present: true },
+                apps: vec![app(crate::feeds::spotify(), 0.8), app(crate::feeds::WHATSAPP.into(), 0.45), app(SYSTEM_SOUNDS.into(), 0.3)],
+                outputs: vec![out("Altavoces", false), out("Auriculares", true)],
+            })
+        })
+    });
+    f.as_ref().and_then(|m| m.lock().ok())
+}
+
 pub fn volume() -> Volume {
+    if let Some(f) = fake() {
+        return f.vol;
+    }
     let read = || -> windows::core::Result<Volume> {
         let e = endpoint()?;
         unsafe { Ok(Volume { level: e.GetMasterVolumeLevelScalar()?, muted: e.GetMute()?.as_bool(), present: true }) }
@@ -52,6 +78,10 @@ pub fn volume() -> Volume {
 }
 
 pub fn change_volume(delta: f32) -> Volume {
+    if let Some(mut f) = fake() {
+        f.vol = Volume { level: (f.vol.level + delta).clamp(0.0, 1.0), muted: f.vol.muted && delta <= 0.0, present: true };
+        return f.vol;
+    }
     if let Ok(e) = endpoint() {
         unsafe {
             let v = e.GetMasterVolumeLevelScalar().unwrap_or(0.0);
@@ -65,6 +95,10 @@ pub fn change_volume(delta: f32) -> Volume {
 }
 
 pub fn set_volume(level: f32) -> Volume {
+    if let Some(mut f) = fake() {
+        f.vol = Volume { level: level.clamp(0.0, 1.0), muted: false, present: true };
+        return f.vol;
+    }
     if let Ok(e) = endpoint() {
         unsafe {
             let _ = e.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), std::ptr::null());
@@ -113,6 +147,9 @@ fn sessions(mut f: impl FnMut(String, &ISimpleAudioVolume)) -> windows::core::Re
 
 /// Apps con el sonido abierto, una vez cada una aunque usen varias sesiones.
 pub fn apps() -> Vec<AppSound> {
+    if let Some(f) = fake() {
+        return f.apps.clone();
+    }
     let mut v: Vec<AppSound> = vec![];
     let _ = sessions(|key, s| unsafe {
         if !v.iter().any(|a| a.key.eq_ignore_ascii_case(&key)) {
@@ -124,6 +161,12 @@ pub fn apps() -> Vec<AppSound> {
 }
 
 pub fn set_app(key: &str, level: Option<f32>, muted: bool) {
+    if let Some(mut f) = fake() {
+        if let Some(a) = f.apps.iter_mut().find(|a| a.key == key) {
+            (a.level, a.muted) = (level.unwrap_or(a.level), muted);
+        }
+        return;
+    }
     let _ = sessions(|k, s| unsafe {
         if k.eq_ignore_ascii_case(key) {
             if let Some(l) = level {
@@ -143,6 +186,9 @@ pub struct Output {
 }
 
 pub fn outputs() -> Vec<Output> {
+    if let Some(f) = fake() {
+        return f.outputs.clone();
+    }
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     let id = |d: &IMMDevice| unsafe {
         let p = d.GetId()?;
@@ -186,6 +232,10 @@ unsafe trait IPolicyConfig: windows::core::IUnknown {
 }
 
 pub fn set_output(id: &str) -> bool {
+    if let Some(mut f) = fake() {
+        f.outputs.iter_mut().for_each(|o| o.current = o.id == id);
+        return true;
+    }
     let client = windows::core::GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
     let id = windows::core::HSTRING::from(id);
     unsafe {
@@ -196,6 +246,10 @@ pub fn set_output(id: &str) -> bool {
 }
 
 pub fn toggle_mute() -> Volume {
+    if let Some(mut f) = fake() {
+        f.vol.muted = !f.vol.muted;
+        return f.vol;
+    }
     if let Ok(e) = endpoint() {
         unsafe {
             let m = e.GetMute().map(|m| m.as_bool()).unwrap_or(false);

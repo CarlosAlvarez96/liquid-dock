@@ -2,7 +2,7 @@
 use crate::claude::{self, Limit, Session, Snapshot};
 use crate::config::Config;
 use crate::panel::{self, Act, Body, Item as Row};
-use crate::{bluetooth, fit, wifi};
+use crate::{bluetooth, fit, glass, wifi};
 use crate::feeds::{Command, Game, Installed, Message, Track, WHATSAPP};
 use crate::gfx::*;
 use crate::system::{self, Battery, Net, Volume};
@@ -330,6 +330,8 @@ fn panes(p: &Painter, big: f32, side: f32, gap: f32, radius: f32, c: [Rgba; 4]) 
 }
 
 const SIZE: &str = "Tamaño";
+const THEME: &str = "Tema";
+const GLASS: &str = "Cristal";
 const START_ICON: &str = "Icono de Inicio";
 const WIDGET_LIST: &str = "Widgets";
 const MIXER: &str = "Mezclador";
@@ -345,7 +347,9 @@ impl App {
         let (mon, dpi) = monitor();
         let scale = dpi * cfg.size;
         let gfx = Gfx::new(stage)?;
-        let dock = Glass::new(&gfx, &gfx.root, 20.0 * scale, scale, cfg.tint)?;
+        let theme = glass::theme(&cfg.theme);
+        gfx.set_light(theme.light);
+        let dock = Glass::new(&gfx, &gfx.root, 20.0 * scale, scale, theme, cfg.tint)?;
         let tip = gfx.sprite(&gfx.root)?;
         tip.SetOpacity(0.0)?;
         let (battery, installed) = {
@@ -900,7 +904,7 @@ impl App {
                         Some(a) => p.image_rounded(&a.0, 2.0, 12.0, 42.0, 42.0, 8.0),
                         None => {
                             p.rounded(2.0, 12.0, 42.0, 42.0, 8.0, GREEN);
-                            p.play(23.0, 33.0, 15.0, WHITE);
+                            p.play(23.0, 33.0, 15.0, [1.0; 4]);
                         }
                     }
                     let tw = w - 52.0 - 58.0;
@@ -1089,7 +1093,7 @@ impl App {
                 self.gfx.paint(&it.face, w, hh, s, |p| p.glyph(&g, 0.0, 0.0, w, hh, 19.0, c))
             }
             Kind::Prefs => {
-                self.gfx.paint(&it.face, w, hh, s, |p| p.gear(w / 2.0, hh / 2.0, [0.80, 0.81, 0.83, 1.0]))
+                self.gfx.paint(&it.face, w, hh, s, |p| p.gear(w / 2.0, hh / 2.0, [1.0, 1.0, 1.0, 0.8]))
             }
             Kind::Clock => {
                 let n = Local::now();
@@ -1388,8 +1392,9 @@ impl App {
             if t != self.tip_text {
                 self.tip_w = (self.gfx.text_width(&t, 12.5, false) + 24.0).min(420.0);
                 let w = self.tip_w;
+                let back = if glass::theme(&self.cfg.theme).light { [0.97, 0.98, 1.0, 0.95] } else { [0.10, 0.11, 0.14, 0.92] };
                 self.gfx.paint(&self.tip, w, 28.0, self.panel_scale(), |p| {
-                    p.rounded(0.0, 0.0, w, 28.0, 9.0, [0.10, 0.11, 0.14, 0.92]);
+                    p.rounded(0.0, 0.0, w, 28.0, 9.0, back);
                     p.text(&t, 12.0, 0.0, w - 23.0, 27.0, 12.5, false, Align::Left, WHITE);
                 })?;
                 self.tip_text = t;
@@ -1428,7 +1433,7 @@ impl App {
     fn open_popup(&mut self, kind: PopKind, anchor: Kind, rows: Vec<Body>, pick: Option<Pick>) -> Result<()> {
         wl::close_panel();
         self.drop_popup();
-        let glass = Glass::new(&self.gfx, &self.gfx.root, 18.0 * self.panel_scale(), self.panel_scale(), (self.cfg.tint + 0.25).min(1.0))?;
+        let glass = Glass::new(&self.gfx, &self.gfx.root, 18.0 * self.panel_scale(), self.panel_scale(), glass::theme(&self.cfg.theme), (self.cfg.tint + 0.25).min(1.0))?;
         glass.visual.SetOpacity(0.0)?;
         let face = self.gfx.sprite(&glass.visual)?;
         let clip = self.gfx.compositor.CreateInsetClip()?;
@@ -2043,12 +2048,15 @@ impl App {
             }
             Some(Act::Size(s)) => {
                 self.cfg.size = s as f32 / 100.0;
-                self.cfg.save();
-                let (m, dpi) = monitor();
-                self.relayout(m, dpi * self.cfg.size)?;
-                self.toggle_popup(PopKind::Prefs)?;
-                self.fold = Some(SIZE);
-                self.draw_popup()?;
+                self.restyle(SIZE)?;
+            }
+            Some(Act::Theme(t)) => {
+                self.cfg.theme = t.into();
+                self.restyle(THEME)?;
+            }
+            Some(Act::Level(i)) => {
+                self.cfg.tint = glass::LEVELS[i].1;
+                self.restyle(GLASS)?;
             }
             Some(Act::StartIcon(i)) => {
                 self.cfg.start_icon = i.into();
@@ -2126,7 +2134,9 @@ impl App {
         let _ = self.gfx.root.Children()?.RemoveAll();
         self.items.clear();
         (self.mon, self.base, self.scale, self.grow) = (mon, scale, scale, 1.0);
-        self.dock = Glass::new(&self.gfx, &self.gfx.root, 20.0 * scale, scale, self.cfg.tint)?;
+        let theme = glass::theme(&self.cfg.theme);
+        self.gfx.set_light(theme.light);
+        self.dock = Glass::new(&self.gfx, &self.gfx.root, 20.0 * scale, scale, theme, self.cfg.tint)?;
         self.tip = self.gfx.sprite(&self.gfx.root)?;
         self.tip.SetOpacity(0.0)?;
         self.tip_text.clear();
@@ -2586,6 +2596,16 @@ impl App {
         self.sync_items()
     }
 
+    /// Guarda y rehace el dock con el aspecto nuevo, sin perder el apartado abierto.
+    fn restyle(&mut self, fold: &'static str) -> Result<()> {
+        self.cfg.save();
+        let (m, dpi) = monitor();
+        self.relayout(m, dpi * self.cfg.size)?;
+        self.toggle_popup(PopKind::Prefs)?;
+        self.fold = Some(fold);
+        self.draw_popup()
+    }
+
     fn prefs_rows(&self) -> Vec<Body> {
         let fold = |t: &'static str, value: String| Body::Fold { act: Act::Fold(t), text: t.into(), value, open: self.fold == Some(t) };
         let option = |act, text: String, current| Body::Item(Row { act: Some(act), text, current, inset: true, ..Default::default() });
@@ -2596,6 +2616,19 @@ impl App {
         ];
         if self.fold == Some(SIZE) {
             r.extend(SIZES.map(|s| option(Act::Size(s), format!("{s} %"), s == size)));
+        }
+        let theme = glass::theme(&self.cfg.theme);
+        r.push(fold(THEME, theme.name.into()));
+        if self.fold == Some(THEME) {
+            r.extend(glass::THEMES.iter().map(|t| Body::Item(Row {
+                act: Some(Act::Theme(t.id)), text: t.name.into(), current: t.id == theme.id, inset: true,
+                swatch: Some((t.from, t.to)), ..Default::default()
+            })));
+        }
+        let level = glass::level(self.cfg.tint);
+        r.push(fold(GLASS, level.map_or("A medida".into(), |i| glass::LEVELS[i].0.into())));
+        if self.fold == Some(GLASS) {
+            r.extend(glass::LEVELS.iter().enumerate().map(|(i, l)| option(Act::Level(i), l.0.into(), level == Some(i))));
         }
         let icon = START_ICONS.iter().find(|i| i.0 == self.cfg.start_icon).map_or("", |i| i.1);
         r.push(fold(START_ICON, icon.into()));

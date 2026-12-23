@@ -10,9 +10,11 @@
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
 ![Rust](https://img.shields.io/badge/Rust-nativo-B7410E)
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3DA639)
-![1 MB](https://img.shields.io/badge/tamaño-1_MB-8A2BE2)
+![1.5 MB](https://img.shields.io/badge/tamaño-1.5_MB-8A2BE2)
 
 ![Los iconos crecen al pasar el ratón y YouTube cambia de sitio al arrastrarlo](docs/demo.gif)
+
+**[⬇ Descargar para Windows 11](https://github.com/CarlosAlvarez96/liquid-dock/releases/latest/download/Instalar-Liquid-Dock.exe)**
 
 </div>
 
@@ -20,21 +22,69 @@ Liquid Dock sustituye la barra de tareas por un dock translúcido que ocupa solo
 Está escrito en Rust sobre las API gráficas de Windows: sin Electron, sin WebView y sin telemetría.
 En el equipo donde se desarrolla usa unos 70 MB de RAM y menos del 1 % de un núcleo en reposo.
 
+## Lo mejor, en movimiento
+
+<table>
+<tr>
+<td width="50%"><img src="docs/themes.gif" alt="Cambio entre los seis temas de cristal desde las preferencias"></td>
+<td width="50%"><img src="docs/controls.gif" alt="Se cambia el volumen, se abre el mezclador por app y se conecta un altavoz Bluetooth"></td>
+</tr>
+<tr>
+<td valign="top"><b>A tu gusto.</b> Seis temas y tres niveles de opacidad, que se aplican al momento en el dock y en todos los paneles.</td>
+<td valign="top"><b>Todo a mano.</b> Volumen, salida de sonido, un mezclador para cada app y tus auriculares a un clic.</td>
+</tr>
+</table>
+
+### Cristal de verdad, en seis colores
+
+Lo que hay detrás del dock se ve a través, desenfocado en directo. De arriba abajo: Original, Claro, Océano, Aurora, Atardecer y Bosque.
+
+![Los seis temas sobre un fondo de colores](docs/themes.png)
+
+### Paneles a juego
+
+El consumo de Claude Code, las redes wifi cercanas y las preferencias, con el mismo cristal.
+
+![Paneles de consumo de Claude Code, wifi y preferencias](docs/panels.png)
+
+<sub>Grabado en modo demostración: la sesión, la canción, los mensajes, las redes y los dispositivos son inventados.</sub>
+
 ## Qué hace
+
+**Aspecto**
 
 | | |
 |---|---|
-| **Cristal de verdad** | Desenfoca en directo lo que tiene detrás, con brillo y borde. |
-| **Zoom al pasar** | Los iconos crecen bajo el cursor sin que se mueva lo que estás señalando. |
-| **Claude Code** | Tu última sesión y su estado, tokens de hoy y de 7 días, y los límites del plan. |
-| **Spotify** | Un icono que se despliega con portada, progreso y controles cuando hay música. |
-| **WhatsApp** | Carrusel de mensajes pendientes. El texto solo aparece al pasar el ratón. |
-| **Steam** | Tus tres últimos juegos, a un clic. |
-| **Centro de control** | Iconos de la bandeja, red, auriculares y altavoces Bluetooth, volumen, batería, calendario y notificaciones. |
-| **Siempre cabe** | Si falta sitio recoge los widgets, después encoge un poco y, por último, pasa las apps menos usadas a un menú **+N**. |
-| **No molesta al jugar** | Desaparece con cualquier aplicación a pantalla completa. |
+| 🪟 **Cristal de verdad** | Desenfoca en directo lo que tiene detrás, con brillo y borde. |
+| 🎨 **Temas** | Seis colores de cristal, uno de ellos claro, y tres niveles de opacidad. |
+| 🔍 **Zoom al pasar** | Los iconos crecen bajo el cursor sin que se mueva lo que estás señalando. |
+| ⚖️ **Iconos parejos** | Cada icono se ajusta para que todos tengan el mismo peso visual. |
 
-![Liquid Dock en el escritorio](docs/dock.png)
+**Widgets**
+
+| | |
+|---|---|
+| 👾 **Claude Code** | Tu última sesión y su estado, tokens de hoy y de 7 días, y los límites del plan. |
+| 🎵 **Spotify** | Un icono que se despliega con portada, progreso y controles cuando hay música. |
+| 💬 **WhatsApp** | Carrusel de mensajes pendientes. El texto solo aparece al pasar el ratón. |
+| 🎮 **Steam** | Tus tres últimos juegos, a un clic. |
+
+**Centro de control**
+
+| | |
+|---|---|
+| 🔊 **Sonido** | Volumen general, salida de sonido y un mezclador para cada app. |
+| 🎧 **Bluetooth** | Conecta o desconecta auriculares y altavoces con un clic. |
+| 📶 **Wifi** | Las redes cercanas, y las que tengas guardadas a un clic. |
+| 🔋 **Y lo demás** | Iconos de la bandeja, batería, calendario y notificaciones. |
+
+**Comportamiento**
+
+| | |
+|---|---|
+| 📐 **Siempre cabe** | Si falta sitio recoge los widgets, después encoge un poco y, por último, pasa las apps menos usadas a un menú **+N**. |
+| 🕹️ **No molesta al jugar** | Desaparece con cualquier aplicación a pantalla completa. |
+| 🪶 **Ligero** | Un solo programa de 1,5 MB. Sin Electron, sin WebView y sin telemetría. |
 
 ## Instalación
 
@@ -77,7 +127,7 @@ sin firmar. En ese equipo no podrás usar Liquid Dock; no recomendamos desactiva
 | Red | Panel del wifi: interruptor, redes cercanas, conectar a las guardadas | Configuración de red | |
 | Bluetooth | Panel: interruptor, conectar o desconectar auriculares y altavoces | Ajustes, quitar | Clic central: conectar o desconectar, si solo tienes uno |
 | Batería | Ajustes de energía | Ajustes de energía | |
-| Engranaje | Preferencias: tamaño, icono de Inicio, widgets, salir | Lo mismo | |
+| Engranaje | Preferencias: tamaño, tema, opacidad del cristal, icono de Inicio, widgets, salir | Lo mismo | |
 | +N | Las apps que no caben | Lo mismo | |
 | Reloj | Calendario | Ajustar fecha y hora | |
 
@@ -105,7 +155,8 @@ Si desinstalas Liquid Dock, quita también esa línea.
 | `size` | `0.9` | Tamaño general, sobre la escala de pantalla |
 | `icon_size` | `39` | Tamaño de los iconos |
 | `zoom` | `1.55` | Aumento al pasar el ratón (`1` lo desactiva) |
-| `tint` | `0.22` | Oscuridad del cristal, de `0` a `1` |
+| `theme` | `"original"` | También `"claro"`, `"oceano"`, `"aurora"`, `"atardecer"` o `"bosque"` |
+| `tint` | `0.22` | Opacidad del cristal, de `0` a `1` |
 | `start_icon` | `"azul"` | También `"loseta"` o `"puntos"` |
 | `hidden` | `[]` | Widgets que has quitado: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
 | `order` | | Orden de apps y widgets; se guarda al arrastrarlos |

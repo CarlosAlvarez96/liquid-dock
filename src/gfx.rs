@@ -1,4 +1,5 @@
 //! Composición (cristal, capas) y dibujo 2D de cada pieza.
+use crate::glass::Theme;
 use crate::windows_list::Pixels;
 use windows::core::{w, Interface, Result, HSTRING};
 use windows::Foundation::Size;
@@ -40,6 +41,23 @@ pub struct Gfx {
     pub root: ContainerVisual,
     graphics: CompositionGraphicsDevice,
     dwrite: IDWriteFactory,
+    /// El cristal es claro: los blancos se dibujan en tinta oscura.
+    light: std::cell::Cell<bool>,
+}
+
+/// Color que se ve de verdad. Sobre cristal claro, los blancos translúcidos de la interfaz pasan a tinta;
+/// el blanco puro ([1.0; 4]) va siempre sobre un color y no cambia.
+fn themed(c: Rgba, light: bool) -> Rgba {
+    match c {
+        _ if !light => c,
+        [1.0, 1.0, 1.0, a] if a < 1.0 => [0.08, 0.09, 0.12, a],
+        CORAL => [0.80, 0.36, 0.22, 1.0],
+        GREEN => [0.10, 0.55, 0.28, 1.0],
+        AMBER => [0.72, 0.45, 0.0, 1.0],
+        RED => [0.80, 0.16, 0.18, 1.0],
+        BLUE => [0.10, 0.44, 0.88, 1.0],
+        _ => c,
+    }
 }
 
 fn color(c: Rgba) -> Color {
@@ -70,8 +88,12 @@ impl Gfx {
             let root = compositor.CreateContainerVisual()?;
             target.SetRoot(&root)?;
             let dwrite = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-            Ok(Self { compositor, _target: target, root, graphics, dwrite })
+            Ok(Self { compositor, _target: target, root, graphics, dwrite, light: Default::default() })
         }
+    }
+
+    pub fn set_light(&self, on: bool) {
+        self.light.set(on)
     }
 
     pub fn sprite(&self, parent: &ContainerVisual) -> Result<SpriteVisual> {
@@ -96,7 +118,7 @@ impl Gfx {
             dc.SetTransform(&Matrix3x2 { M11: scale, M12: 0.0, M21: 0.0, M22: scale, M31: o.x as f32, M32: o.y as f32 });
             dc.Clear(Some(&D2D1_COLOR_F::default()));
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            f(&Painter { dc: &dc, dwrite: &self.dwrite });
+            f(&Painter { dc: &dc, dwrite: &self.dwrite, light: self.light.get() });
             i.EndDraw()?;
         }
         let b = self.compositor.CreateSurfaceBrushWithSurface(&s)?;
@@ -137,10 +159,12 @@ fn text_layout(
 pub struct Painter<'a> {
     dc: &'a ID2D1DeviceContext,
     dwrite: &'a IDWriteFactory,
+    light: bool,
 }
 
 impl Painter<'_> {
     fn brush(&self, c: Rgba) -> Option<ID2D1SolidColorBrush> {
+        let c = themed(c, self.light);
         unsafe { self.dc.CreateSolidColorBrush(&D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a: c[3] }, None).ok() }
     }
 
@@ -306,7 +330,7 @@ pub struct Glass {
 }
 
 impl Glass {
-    pub fn new(g: &Gfx, parent: &ContainerVisual, radius: f32, scale: f32, tint: f32) -> Result<Self> {
+    pub fn new(g: &Gfx, parent: &ContainerVisual, radius: f32, scale: f32, theme: &Theme, tint: f32) -> Result<Self> {
         let c = &g.compositor;
         let visual = c.CreateContainerVisual()?;
         parent.Children()?.InsertAtTop(&visual)?;
@@ -332,7 +356,14 @@ impl Glass {
         let geo = c.CreateRoundedRectangleGeometry()?;
         let shape = c.CreateShapeVisual()?;
         let tinted = c.CreateSpriteShapeWithGeometry(&geo)?;
-        tinted.SetFillBrush(&c.CreateColorBrushWithColor(color([0.06, 0.07, 0.10, tint]))?)?;
+        let alpha = (tint + theme.extra).min(1.0);
+        let across = c.CreateLinearGradientBrush()?;
+        across.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+        across.SetEndPoint(Vector2 { X: 1.0, Y: 0.0 })?;
+        for (at, [r, g, b]) in [(0.0, theme.from), (1.0, theme.to)] {
+            across.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, color([r, g, b, alpha]))?)?;
+        }
+        tinted.SetFillBrush(&across)?;
         shape.Shapes()?.Append(&tinted)?;
         let shine = c.CreateSpriteShapeWithGeometry(&geo)?;
         shine.SetFillBrush(&gradient(&[

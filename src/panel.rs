@@ -18,6 +18,8 @@ pub enum Act {
     /// Fila de un menú.
     Pick(u32),
     Size(u32),
+    Theme(&'static str),
+    Level(usize),
     StartIcon(&'static str),
     Widget(&'static str),
     Autostart,
@@ -63,6 +65,8 @@ pub struct Item {
     pub icon: Option<String>,
     /// Dentro de un apartado desplegado.
     pub inset: bool,
+    /// Muestra de dos colores, para los temas.
+    pub swatch: Option<([f32; 3], [f32; 3])>,
     pub locked: bool,
 }
 
@@ -123,7 +127,7 @@ pub fn level(rows: &[Body], a: &Act, x: f32) -> Option<f32> {
 fn switch(p: &Painter, x: f32, middle: f32, on: bool, lit: bool) {
     let c = if on { BLUE } else { [1.0, 1.0, 1.0, if lit { 0.3 } else { 0.2 }] };
     p.rounded(x, middle - 10.0, 36.0, 20.0, 10.0, c);
-    p.rounded(if on { x + 19.0 } else { x + 3.0 }, middle - 7.0, 14.0, 14.0, 7.0, WHITE);
+    p.rounded(if on { x + 19.0 } else { x + 3.0 }, middle - 7.0, 14.0, 14.0, 7.0, [1.0; 4]);
 }
 
 pub fn draw(p: &Painter, rows: &[Body], wide: f32, hot: Option<&Act>, icons: &HashMap<String, (String, Option<Pixels>)>) {
@@ -175,6 +179,17 @@ pub fn draw(p: &Painter, rows: &[Body], wide: f32, hot: Option<&Act>, icons: &Ha
                     p.glyph(i.ghost, 18.0, y, 24.0, h, 15.0, [1.0, 1.0, 1.0, 0.25]);
                     p.glyph(i.glyph, 18.0, y, 24.0, h, 15.0, WHITE);
                     x = 50.0;
+                }
+                if let Some(pair) = i.swatch {
+                    // Con borde, para que se distinga sobre un cristal del mismo color.
+                    let m = y + h / 2.0;
+                    p.rounded(x - 1.0, m - 8.0, 28.0, 16.0, 8.0, [1.0, 1.0, 1.0, 0.5]);
+                    for (k, [r, g, b]) in [pair.0, pair.1].into_iter().enumerate() {
+                        p.rounded(x + 12.0 * k as f32, m - 7.0, 14.0, 14.0, 7.0, [r, g, b, 1.0]);
+                    }
+                    p.rounded(x + 7.0, m - 7.0, 7.0, 14.0, 0.0, [pair.0[0], pair.0[1], pair.0[2], 1.0]);
+                    p.rounded(x + 13.0, m - 7.0, 6.0, 14.0, 0.0, [pair.1[0], pair.1[1], pair.1[2], 1.0]);
+                    x += 38.0;
                 }
                 let mut right = wide - 20.0;
                 if i.locked {

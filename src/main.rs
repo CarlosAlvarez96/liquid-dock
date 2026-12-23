@@ -349,6 +349,20 @@ fn run() -> Result<()> {
                     d.battery = Some(system::Battery { percent: 12, charging: false });
                 }
             });
+            // Los dispositivos inventados también se conectan, con una espera parecida a la real.
+            let hwnd = input.0 as isize;
+            std::thread::spawn(move || {
+                for c in radio_rx {
+                    if let bluetooth::Command::Connect(a, on) = c {
+                        publish(&shared, hwnd, |d| d.bluetooth.busy = Some((a, on)));
+                        std::thread::sleep(std::time::Duration::from_millis(1100));
+                        publish(&shared, hwnd, |d| {
+                            d.bluetooth.busy = None;
+                            d.bluetooth.devices.iter_mut().filter(|x| x.address == a).for_each(|x| x.connected = on);
+                        });
+                    }
+                }
+            });
         } else {
             workers(shared, rx, radio_rx, wifi_rx, input.0 as isize);
         }

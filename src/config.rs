@@ -13,8 +13,10 @@ pub struct Config {
     pub start_icon: String,
     pub icon_size: f32,
     pub zoom: f32,
-    /// Opacidad del tinte oscuro del cristal (0 = totalmente transparente).
+    /// Opacidad del tinte del cristal (0 = totalmente transparente).
     pub tint: f32,
+    /// Color del cristal: uno de `glass::THEMES`.
+    pub theme: String,
     pub hide_taskbar: bool,
     /// Widgets que el usuario ha quitado: "claude", "spotify", "youtube", "whatsapp" o "steam".
     pub hidden: Vec<String>,
@@ -27,7 +29,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, hide_taskbar: true, hidden: vec![], widgets: None, order: vec![] }
+        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, theme: "original".into(), hide_taskbar: true, hidden: vec![], widgets: None, order: vec![] }
     }
 }
 

@@ -10,9 +10,11 @@
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
 ![Rust](https://img.shields.io/badge/Rust-native-B7410E)
 ![MIT License](https://img.shields.io/badge/license-MIT-3DA639)
-![1 MB](https://img.shields.io/badge/size-1_MB-8A2BE2)
+![1.5 MB](https://img.shields.io/badge/size-1.5_MB-8A2BE2)
 
 ![Icons growing on hover and YouTube being dragged to a new position](docs/demo.gif)
+
+**[⬇ Download for Windows 11](https://github.com/CarlosAlvarez96/liquid-dock/releases/latest/download/Instalar-Liquid-Dock.exe)**
 
 </div>
 
@@ -20,21 +22,69 @@ Liquid Dock replaces the taskbar with a translucent dock that is only as wide as
 It is written in Rust on top of the Windows graphics APIs: no Electron, no WebView, no telemetry.
 On the machine it is developed on, it uses about 70 MB of RAM and less than 1% of one core when idle.
 
+## Highlights
+
+<table>
+<tr>
+<td width="50%"><img src="docs/themes.gif" alt="Switching between the six glass themes from the preferences panel"></td>
+<td width="50%"><img src="docs/controls.gif" alt="Changing the volume, opening the per-app mixer and connecting a Bluetooth speaker"></td>
+</tr>
+<tr>
+<td valign="top"><b>Make it yours.</b> Six themes and three opacity levels, applied instantly to the dock and every panel.</td>
+<td valign="top"><b>Everything within reach.</b> Volume, sound output, a mixer for each app, and your headphones one click away.</td>
+</tr>
+</table>
+
+### Real glass, six ways
+
+Whatever is behind the dock shows through, blurred live. From top to bottom: Original, Light, Ocean, Aurora, Sunset and Forest.
+
+![The six themes over a colorful background](docs/themes.png)
+
+### Panels that match
+
+Claude Code usage, nearby Wi-Fi networks and preferences, all in the same glass.
+
+![Claude Code usage, Wi-Fi and preferences panels](docs/panels.png)
+
+<sub>Recorded in demo mode: the session, song, messages, networks and devices are made up.</sub>
+
 ## Features
+
+**Looks**
 
 | | |
 |---|---|
-| **Real glass** | Live blur of whatever is behind it, with highlights and an edge. |
-| **Hover zoom** | Icons grow under the cursor without moving the one you are pointing at. |
-| **Claude Code** | Your latest session and its status, tokens for today and the last 7 days, and plan limits. |
-| **Spotify** | An icon that expands into cover art, progress and controls while music is playing. |
-| **WhatsApp** | A carousel of pending messages. The text only shows on hover. |
-| **Steam** | Your last three games, one click away. |
-| **Control center** | Tray icons, network, Bluetooth headphones and speakers, volume, battery, calendar and notifications. |
-| **Always fits** | When space runs out it folds the widgets, then shrinks slightly, then moves the least used apps to a **+N** menu. |
-| **Stays out of games** | Disappears whenever an app goes full screen. |
+| 🪟 **Real glass** | Live blur of whatever is behind it, with highlights and an edge. |
+| 🎨 **Themes** | Six glass colors, one of them light, and three opacity levels. |
+| 🔍 **Hover zoom** | Icons grow under the cursor without moving the one you are pointing at. |
+| ⚖️ **Even icons** | Every app icon is adjusted to carry the same visual weight. |
 
-![Liquid Dock on the desktop](docs/dock.png)
+**Widgets**
+
+| | |
+|---|---|
+| 👾 **Claude Code** | Your latest session and its status, tokens for today and the last 7 days, and plan limits. |
+| 🎵 **Spotify** | An icon that expands into cover art, progress and controls while music is playing. |
+| 💬 **WhatsApp** | A carousel of pending messages. The text only shows on hover. |
+| 🎮 **Steam** | Your last three games, one click away. |
+
+**Control center**
+
+| | |
+|---|---|
+| 🔊 **Sound** | Master volume, sound output and a mixer for each app. |
+| 🎧 **Bluetooth** | Connect or disconnect headphones and speakers in one click. |
+| 📶 **Wi-Fi** | Nearby networks and one-click access to the ones you have saved. |
+| 🔋 **And the rest** | Tray icons, battery, calendar and notifications. |
+
+**Behavior**
+
+| | |
+|---|---|
+| 📐 **Always fits** | When space runs out it folds the widgets, then shrinks slightly, then moves the least used apps to a **+N** menu. |
+| 🕹️ **Stays out of games** | Disappears whenever an app goes full screen. |
+| 🪶 **Lightweight** | A single 1.5 MB program. No Electron, no WebView, no telemetry. |
 
 ## Installation
 
@@ -78,7 +128,7 @@ Liquid Dock will not run on that machine; we do not recommend turning it off jus
 | Network | Wi-Fi panel: switch, nearby networks, connect to saved ones | Network settings | |
 | Bluetooth | Panel: switch, connect or disconnect headphones and speakers | Settings, remove | Middle click: connect or disconnect, if you have just one |
 | Battery | Power settings | Power settings | |
-| Gear | Preferences: size, Start icon, widgets, quit | Same | |
+| Gear | Preferences: size, theme, glass opacity, Start icon, widgets, quit | Same | |
 | +N | Apps that do not fit | Same | |
 | Clock | Calendar | Set date and time | |
 
@@ -106,7 +156,8 @@ If you uninstall Liquid Dock, remove that line too.
 | `size` | `0.9` | Overall size, on top of the display scale |
 | `icon_size` | `39` | Icon size |
 | `zoom` | `1.55` | Hover magnification (`1` turns it off) |
-| `tint` | `0.22` | Glass darkness, from `0` to `1` |
+| `theme` | `"original"` | Also `"claro"` (light), `"oceano"` (ocean), `"aurora"`, `"atardecer"` (sunset) or `"bosque"` (forest) |
+| `tint` | `0.22` | Glass opacity, from `0` to `1` |
 | `start_icon` | `"azul"` (blue) | Also `"loseta"` (glass tile) or `"puntos"` (dots) |
 | `hidden` | `[]` | Widgets you have removed: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
 | `order` | | Order of apps and widgets; saved when you drag them |
