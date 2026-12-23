@@ -12,7 +12,7 @@
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3DA639)
 ![1.5 MB](https://img.shields.io/badge/tamaño-1.5_MB-8A2BE2)
 
-![Los iconos crecen al pasar el ratón y YouTube cambia de sitio al arrastrarlo](docs/demo.gif)
+![Los iconos crecen al pasar el ratón y YouTube cambia de sitio al arrastrarlo](docs/es/demo.gif)
 
 **[⬇ Descargar para Windows 11](https://github.com/CarlosAlvarez96/liquid-dock/releases/latest/download/Instalar-Liquid-Dock.exe)**
 
@@ -26,8 +26,8 @@ En el equipo donde se desarrolla usa unos 100 MB de RAM y menos del 1 % de un n�
 
 <table>
 <tr>
-<td width="50%"><img src="docs/themes.gif" alt="Cambio entre los seis temas de cristal desde las preferencias"></td>
-<td width="50%"><img src="docs/controls.gif" alt="Se cambia el volumen, se abre el mezclador por app y se conecta un altavoz Bluetooth"></td>
+<td width="50%"><img src="docs/es/themes.gif" alt="Cambio entre los seis temas de cristal desde las preferencias"></td>
+<td width="50%"><img src="docs/es/controls.gif" alt="Se cambia el volumen, se abre el mezclador por app y se conecta un altavoz Bluetooth"></td>
 </tr>
 <tr>
 <td valign="top"><b>A tu gusto.</b> Seis temas y tres niveles de opacidad, que se aplican al momento en el dock y en todos los paneles.</td>
@@ -39,13 +39,13 @@ En el equipo donde se desarrolla usa unos 100 MB de RAM y menos del 1 % de un n�
 
 Lo que hay detrás del dock se ve a través, desenfocado en directo. De arriba abajo: Original, Claro, Océano, Aurora, Atardecer y Bosque.
 
-![Los seis temas sobre un fondo de colores](docs/themes.png)
+![Los seis temas sobre un fondo de colores](docs/es/themes.png)
 
 ### Paneles a juego
 
 El consumo de Claude Code, las redes wifi cercanas y las preferencias, con el mismo cristal.
 
-![Paneles de consumo de Claude Code, wifi y preferencias](docs/panels.png)
+![Paneles de consumo de Claude Code, wifi y preferencias](docs/es/panels.png)
 
 <sub>Grabado en modo demostración: la sesión, la canción, los mensajes, las redes y los dispositivos son inventados.</sub>
 
@@ -57,6 +57,7 @@ El consumo de Claude Code, las redes wifi cercanas y las preferencias, con el mi
 |---|---|
 | 🪟 **Cristal de verdad** | Desenfoca en directo lo que tiene detrás, con brillo y borde. |
 | 🎨 **Temas** | Seis colores de cristal, uno de ellos claro, y tres niveles de opacidad. |
+| 🌍 **Seis idiomas** | Español, inglés, portugués de Brasil, francés, alemán e italiano. Lo cambias cuando quieras en el engranaje. |
 | 🔍 **Zoom al pasar** | Los iconos crecen bajo el cursor sin que se mueva lo que estás señalando. |
 | ⚖️ **Iconos parejos** | Cada icono se ajusta para que todos tengan el mismo peso visual. |
 
@@ -99,7 +100,8 @@ El consumo de Claude Code, las redes wifi cercanas y las preferencias, con el mi
 > **Liquid Dock está en beta.** Se ha probado en muy pocos equipos y puede tener fallos. Si encuentras uno,
 > [cuéntalo aquí](https://github.com/CarlosAlvarez96/liquid-dock/issues).
 
-Necesitas Windows 11. Liquid Dock copia las apps que tengas ancladas en la barra de tareas y activa solo los widgets
+Necesitas Windows 11. El instalador te pregunta el idioma: español, inglés, portugués de Brasil, francés, alemán o italiano.
+Liquid Dock copia las apps que tengas ancladas en la barra de tareas y activa solo los widgets
 de las apps que tengas instaladas.
 
 **¿Quieres volver a la barra de siempre?** Pulsa el engranaje, junto al reloj, y **Salir de Liquid Dock**.
@@ -129,7 +131,7 @@ sin firmar. En ese equipo no podrás usar Liquid Dock; no recomendamos desactiva
 | Red | Panel del wifi: interruptor, redes cercanas, conectar a las guardadas | Configuración de red | |
 | Bluetooth | Panel: interruptor, conectar o desconectar auriculares y altavoces | Ajustes, quitar | Clic central: conectar o desconectar, si solo tienes uno |
 | Batería | Ajustes de energía | Ajustes de energía | |
-| Engranaje | Preferencias: tamaño, tema, opacidad del cristal, icono de Inicio, widgets, salir | Lo mismo | |
+| Engranaje | Preferencias: tamaño, tema, opacidad del cristal, icono de Inicio, widgets, idioma, salir | Lo mismo | |
 | +N | Las apps que no caben | Lo mismo | |
 | Reloj | Calendario | Ajustar fecha y hora | |
 
@@ -159,6 +161,7 @@ Si desinstalas Liquid Dock, quita también esa línea.
 | `zoom` | `1.55` | Aumento al pasar el ratón (`1` lo desactiva) |
 | `theme` | `"original"` | También `"claro"`, `"oceano"`, `"aurora"`, `"atardecer"` o `"bosque"` |
 | `tint` | `0.22` | Opacidad del cristal, de `0` a `1` |
+| `language` | `"auto"` | El idioma de Windows, o `"es"`, `"en"`, `"pt"`, `"fr"`, `"de"`, `"it"` |
 | `start_icon` | `"azul"` | También `"loseta"` o `"puntos"` |
 | `hidden` | `[]` | Widgets que has quitado: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
 | `extras` | `[]` | Widgets opcionales que has activado: `papelera` |
@@ -212,6 +215,7 @@ Para probar sin ocultar la barra: `liquid-dock.exe --keep-taskbar`. Para hacer c
 | `fit.rs` | Qué recoger, encoger o esconder cuando no cabe todo |
 | `gfx.rs`, `glass.rs` | Composición, cristal y dibujo |
 | `feeds.rs` | Spotify, WhatsApp y Steam |
+| `idiomas.rs`, `idiomas/*.json` | Idiomas y traducciones |
 | `drop.rs` | Soltar archivos en la papelera |
 | `claude.rs` | Sesiones, tokens y límites |
 | `taskbar.rs`, `tray.rs` | Barra de Windows, espacio reservado y bandeja |

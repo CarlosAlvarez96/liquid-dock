@@ -1,6 +1,7 @@
 //! Datos locales de Claude Code: última sesión, tokens y límites del plan.
 //! Solo lee transcripciones y el estado de las sesiones; nunca las credenciales.
 use crate::config::{data_dir, home};
+use crate::idiomas::t;
 use chrono::{DateTime, Local, NaiveDate};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -126,7 +127,7 @@ impl Reader {
             let l = live.get(&id);
             let title = [&f.title, &f.first_prompt].into_iter().find(|t| !t.is_empty()).cloned();
             s.sessions.push(Session {
-                title: title.unwrap_or_else(|| "Sesión sin título".into()),
+                title: title.unwrap_or_else(|| t!("untitled_session").into()),
                 cwd: f.cwd.clone(),
                 modified: DateTime::<Local>::from(*modified).timestamp(),
                 pid: l.map(|l| l.0),
@@ -315,15 +316,15 @@ pub fn human(n: u64) -> String {
     } else {
         n.to_string()
     };
-    s.replace('.', ",")
+    s.replace('.', t!("decimal"))
 }
 
 pub fn ago(ts: i64) -> String {
     let d = (Local::now().timestamp() - ts).max(0);
     match d {
-        0..=59 => "ahora".into(),
-        60..=3599 => format!("hace {} min", d / 60),
-        3600..=86399 => format!("hace {} h", d / 3600),
-        _ => format!("hace {} d", d / 86400),
+        0..=59 => t!("ago_now").into(),
+        60..=3599 => t!("ago_min", d / 60),
+        3600..=86399 => t!("ago_hours", d / 3600),
+        _ => t!("ago_days", d / 86400),
     }
 }

@@ -21,6 +21,7 @@ pub enum Act {
     Theme(&'static str),
     Level(usize),
     StartIcon(&'static str),
+    Language(&'static str),
     Widget(&'static str),
     Autostart,
     EditConfig,

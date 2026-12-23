@@ -9,6 +9,7 @@ mod feeds;
 mod fit;
 mod gfx;
 mod glass;
+mod idiomas;
 mod panel;
 mod system;
 mod taskbar;
@@ -293,6 +294,7 @@ fn run() -> Result<()> {
         })?;
 
         let (mut cfg, first) = config::Config::load();
+        idiomas::set(&cfg.language);
         if first {
             cfg.pins = windows_list::taskbar_pins();
             cfg.save();

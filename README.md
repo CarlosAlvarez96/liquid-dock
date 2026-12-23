@@ -57,6 +57,7 @@ Claude Code usage, nearby Wi-Fi networks and preferences, all in the same glass.
 |---|---|
 | 🪟 **Real glass** | Live blur of whatever is behind it, with highlights and an edge. |
 | 🎨 **Themes** | Six glass colors, one of them light, and three opacity levels. |
+| 🌍 **Six languages** | English, Spanish, Brazilian Portuguese, French, German and Italian. Change it whenever you want from the gear. |
 | 🔍 **Hover zoom** | Icons grow under the cursor without moving the one you are pointing at. |
 | ⚖️ **Even icons** | Every app icon is adjusted to carry the same visual weight. |
 
@@ -99,11 +100,12 @@ Claude Code usage, nearby Wi-Fi networks and preferences, all in the same glass.
 > **Liquid Dock is in beta.** It has been tested on very few machines and may have bugs. If you find one,
 > [please report it](https://github.com/CarlosAlvarez96/liquid-dock/issues).
 
-It requires Windows 11. **The installer and the dock are currently only in Spanish.** Liquid Dock copies the apps pinned
+It requires Windows 11. The installer asks for your language: English, Spanish, Brazilian Portuguese, French, German or Italian.
+Liquid Dock copies the apps pinned
 to your taskbar and only enables the widgets for apps you have installed.
 
-**Want the regular taskbar back?** Click the gear next to the clock, then **Salir de Liquid Dock** (Quit).
-To remove it completely, open the installer again and choose **Desinstalar Liquid Dock** (Uninstall), or go to
+**Want the regular taskbar back?** Click the gear next to the clock, then **Quit Liquid Dock**.
+To remove it completely, open the installer again and choose **Uninstall Liquid Dock**, or go to
 Settings → Apps → Installed apps → Liquid Dock → Uninstall.
 
 **Updating?** Open the new installer: it detects the previous version, removes it and keeps your settings.
@@ -130,7 +132,7 @@ Liquid Dock will not run on that machine; we do not recommend turning it off jus
 | Network | Wi-Fi panel: switch, nearby networks, connect to saved ones | Network settings | |
 | Bluetooth | Panel: switch, connect or disconnect headphones and speakers | Settings, remove | Middle click: connect or disconnect, if you have just one |
 | Battery | Power settings | Power settings | |
-| Gear | Preferences: size, theme, glass opacity, Start icon, widgets, quit | Same | |
+| Gear | Preferences: size, theme, glass opacity, Start icon, widgets, language, quit | Same | |
 | +N | Apps that do not fit | Same | |
 | Clock | Calendar | Set date and time | |
 
@@ -160,6 +162,7 @@ If you uninstall Liquid Dock, remove that line too.
 | `zoom` | `1.55` | Hover magnification (`1` turns it off) |
 | `theme` | `"original"` | Also `"claro"` (light), `"oceano"` (ocean), `"aurora"`, `"atardecer"` (sunset) or `"bosque"` (forest) |
 | `tint` | `0.22` | Glass opacity, from `0` to `1` |
+| `language` | `"auto"` | The Windows language, or `"en"`, `"es"`, `"pt"`, `"fr"`, `"de"`, `"it"` |
 | `start_icon` | `"azul"` (blue) | Also `"loseta"` (glass tile) or `"puntos"` (dots) |
 | `hidden` | `[]` | Widgets you have removed: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
 | `extras` | `[]` | Optional widgets you have turned on: `papelera` (recycle bin) |
@@ -212,6 +215,7 @@ To try it without hiding the taskbar: `liquid-dock.exe --keep-taskbar`. To take 
 | `fit.rs` | What to fold, shrink or hide when not everything fits |
 | `gfx.rs`, `glass.rs` | Composition, glass and drawing |
 | `feeds.rs` | Spotify, WhatsApp and Steam |
+| `idiomas.rs`, `idiomas/*.json` | Languages and translations |
 | `drop.rs` | Dropping files on the recycle bin |
 | `claude.rs` | Sessions, tokens and limits |
 | `taskbar.rs`, `tray.rs` | Windows taskbar, reserved space and tray |

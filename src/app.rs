@@ -5,6 +5,7 @@ use crate::panel::{self, Act, Body, Item as Row};
 use crate::{bluetooth, fit, glass, wifi};
 use crate::feeds::{Command, Game, Installed, Message, Track, WHATSAPP};
 use crate::gfx::*;
+use crate::idiomas::{percent, t};
 use crate::system::{self, Battery, Net, Volume};
 use crate::tray::{self, Click, TrayIcon};
 use crate::windows_list::{self as wl, h, Pixels, Win};
@@ -319,9 +320,9 @@ fn limit_color(p: f64) -> Rgba {
 fn resets(l: &Limit) -> String {
     let m = (l.resets_at - Local::now().timestamp()).max(0) / 60;
     match m {
-        0..=59 => format!("se reinicia en {m} min"),
-        60..=1439 => format!("se reinicia en {} h {} min", m / 60, m % 60),
-        _ => format!("se reinicia en {} d {} h", m / 1440, m % 1440 / 60),
+        0..=59 => t!("resets_min", m),
+        60..=1439 => t!("resets_hours", m / 60, m % 60),
+        _ => t!("resets_days", m / 1440, m % 1440 / 60),
     }
 }
 
@@ -346,20 +347,21 @@ fn panes(p: &Painter, big: f32, side: f32, gap: f32, radius: f32, c: [Rgba; 4]) 
     }
 }
 
-const SIZE: &str = "Tamaño";
-const THEME: &str = "Tema";
-const GLASS: &str = "Cristal";
-const START_ICON: &str = "Icono de Inicio";
-const WIDGET_LIST: &str = "Widgets";
-const MIXER: &str = "Mezclador";
+const SIZE: &str = "size";
+const THEME: &str = "theme";
+const GLASS: &str = "glass";
+const START_ICON: &str = "start_icon";
+const WIDGET_LIST: &str = "widgets";
+const LANGUAGE: &str = "language";
+const MIXER: &str = "mixer";
 /// Apagados de serie: se activan en el engranaje.
 const OPTIONAL: [&str; 1] = ["papelera"];
 const WIDGETS: [(&str, &str); 7] = [
     ("claude", "Claude Code"), ("spotify", "Spotify"), ("youtube", "YouTube"), ("whatsapp", "WhatsApp"), ("steam", "Steam"),
-    ("bluetooth", "Bluetooth"), ("papelera", "Papelera"),
+    ("bluetooth", "Bluetooth"), ("papelera", ""),
 ];
 const SIZES: [u32; 6] = [60, 70, 80, 90, 100, 120];
-const START_ICONS: [(&str, &str); 3] = [("azul", "Azul"), ("loseta", "Loseta de cristal"), ("puntos", "Puntos")];
+const START_ICONS: [&str; 3] = ["azul", "loseta", "puntos"];
 
 impl App {
     pub fn new(cfg: Config, shared: Shared, commands: std::sync::mpsc::Sender<Command>, radio: std::sync::mpsc::Sender<bluetooth::Command>, wlan: std::sync::mpsc::Sender<wifi::Command>, stage: HWND, input: HWND, pop_input: HWND) -> Result<Self> {
@@ -962,7 +964,7 @@ impl App {
                             break;
                         }
                         p.text(&m.from, 46.0, y + 14.0, w - 78.0, 20.0, 12.5, true, Align::Left, WHITE);
-                        let t = if self.reading { m.text.clone() } else { format!("Mensaje nuevo · {}", claude::ago(m.at)) };
+                        let t = if self.reading { m.text.clone() } else { t!("new_message", claude::ago(m.at)) };
                         p.text(&t, 46.0, y + 33.0, w - 50.0, 18.0, 11.5, false, Align::Left, DIM);
                     }
                     if n > 1 {
@@ -1010,13 +1012,13 @@ impl App {
                         return;
                     }
                     let Some(l) = l else {
-                        p.text("Sin sesiones", 47.0, 0.0, w - 49.0, hh, 12.5, true, Align::Left, DIM);
+                        p.text(t!("no_sessions"), 47.0, 0.0, w - 49.0, hh, 12.5, true, Align::Left, DIM);
                         return;
                     };
                     p.text(&l.title, 47.0, 14.0, w - 49.0, 20.0, 12.5, true, Align::Left, WHITE);
                     let (c, t) = match (l.pid, l.busy) {
-                        (Some(_), true) => (AMBER, "Trabajando".to_string()),
-                        (Some(_), false) => (GREEN, "Abierta, en espera".to_string()),
+                        (Some(_), true) => (AMBER, t!("working").to_string()),
+                        (Some(_), false) => (GREEN, t!("waiting").to_string()),
                         _ => ([1.0, 1.0, 1.0, 0.4], claude::ago(l.modified)),
                     };
                     p.rounded(47.0, 40.0, 6.0, 6.0, 3.0, c);
@@ -1026,16 +1028,16 @@ impl App {
             Kind::Usage => {
                 let c = &self.claude;
                 self.gfx.paint(&it.face, w, hh, s, |p| {
-                    let t = format!("Hoy {}", claude::human(c.today.fresh()));
-                    let k = format!("7 días {}", claude::human(c.week.fresh()));
+                    let t = t!("today_value", claude::human(c.today.fresh()));
+                    let k = t!("week_value", claude::human(c.week.fresh()));
                     if w <= USAGE_W {
-                        let pc = |l: Option<Limit>| l.map(|l| (format!("{:.0} %", l.percent), limit_color(l.percent)));
+                        let pc = |l: Option<Limit>| l.map(|l| (percent(l.percent), limit_color(l.percent)));
                         let human = |n| (claude::human(n), WHITE);
                         let none = c.five_hour.is_none() && c.seven_day.is_none();
                         let rows = if none {
-                            [("Hoy", human(c.today.fresh())), ("7 d", human(c.week.fresh()))]
+                            [(t!("today"), human(c.today.fresh())), (t!("days_7"), human(c.week.fresh()))]
                         } else {
-                            [("5 h", pc(c.five_hour).unwrap_or(("–".into(), DIM))), ("7 d", pc(c.seven_day).unwrap_or(("–".into(), DIM)))]
+                            [(t!("hours_5"), pc(c.five_hour).unwrap_or(("–".into(), DIM))), (t!("days_7"), pc(c.seven_day).unwrap_or(("–".into(), DIM)))]
                         };
                         for (y, (n, (t, k))) in [15.0, 33.0].into_iter().zip(rows) {
                             p.text(n, 4.0, y, 28.0, 18.0, 11.0, false, Align::Left, DIM);
@@ -1044,18 +1046,18 @@ impl App {
                         return;
                     }
                     if c.five_hour.is_none() && c.seven_day.is_none() {
-                        p.text("Tokens de Claude", 4.0, 13.0, w - 8.0, 18.0, 11.0, false, Align::Left, DIM);
+                        p.text(t!("claude_tokens"), 4.0, 13.0, w - 8.0, 18.0, 11.0, false, Align::Left, DIM);
                         p.text(&t, 4.0, 32.0, 80.0, 20.0, 12.5, true, Align::Left, WHITE);
                         p.text(&k, 78.0, 32.0, w - 82.0, 20.0, 12.5, true, Align::Right, WHITE);
                         return;
                     }
                     p.text(&t, 4.0, 8.0, 80.0, 17.0, 11.5, true, Align::Left, WHITE);
                     p.text(&k, 78.0, 8.0, w - 82.0, 17.0, 11.5, false, Align::Right, DIM);
-                    for (y, n, l) in [(25.0, "5 h", c.five_hour), (41.0, "7 d", c.seven_day)] {
+                    for (y, n, l) in [(25.0, t!("hours_5"), c.five_hour), (41.0, t!("days_7"), c.seven_day)] {
                         p.text(n, 4.0, y, 24.0, 16.0, 10.5, false, Align::Left, DIM);
                         let f = l.map_or(0.0, |l| l.percent);
                         p.bar(29.0, y + 5.5, w - 72.0, 5.0, f as f32 / 100.0, limit_color(f));
-                        let t = l.map_or("–".into(), |l| format!("{:.0} %", l.percent));
+                        let t = l.map_or("–".into(), |l| percent(l.percent));
                         p.text(&t, w - 40.0, y, 36.0, 16.0, 10.5, true, Align::Right, WHITE);
                     }
                 })
@@ -1125,12 +1127,11 @@ impl App {
             }
             Kind::Clock => {
                 let n = Local::now();
-                let day = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"][n.weekday().num_days_from_monday() as usize];
-                let month = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-                    [n.month0() as usize];
+                let day = t!("days").split(' ').nth(n.weekday().num_days_from_monday() as usize).unwrap_or("");
+                let month = t!("months").split(' ').nth(n.month0() as usize).unwrap_or("");
                 self.gfx.paint(&it.face, w, hh, s, |p| {
                     p.text(&n.format("%H:%M").to_string(), 0.0, 13.0, w, 22.0, 15.0, true, Align::Center, WHITE);
-                    p.text(&format!("{day} {} {month}", n.day()), 0.0, 33.0, w, 18.0, 11.5, false, Align::Center, DIM);
+                    p.text(&t!("date", day, n.day(), month), 0.0, 33.0, w, 18.0, 11.5, false, Align::Center, DIM);
                 })
             }
         }
@@ -1371,22 +1372,22 @@ impl App {
 
     fn tip_label(&self, k: &Kind) -> String {
         match k {
-            Kind::Start => "Inicio".into(),
+            Kind::Start => t!("start").into(),
             Kind::App(k) => wl::app_name(k),
             Kind::More => match self.extra.len() {
-                1 => "1 app más".into(),
-                n => format!("{n} apps más"),
+                1 => t!("more_one").into(),
+                n => t!("more_many", n),
             },
             Kind::Session => match self.claude.sessions.first() {
-                Some(s) if s.pid.is_some() => format!("Ir a «{}»", s.title),
-                Some(s) => format!("Reanudar «{}»", s.title),
-                None => "Abrir Claude Code".into(),
+                Some(s) if s.pid.is_some() => t!("go_to", s.title),
+                Some(s) => t!("resume_session", s.title),
+                None => t!("open_app", "Claude Code"),
             },
             Kind::YouTube => "YouTube".into(),
             Kind::Trash => match self.trash {
-                0 => "Papelera vacía".into(),
-                1 => "Papelera: 1 elemento".into(),
-                n => format!("Papelera: {n} elementos"),
+                0 => t!("trash_empty").into(),
+                1 => t!("trash_one").into(),
+                n => t!("trash_many", n),
             },
             Kind::Spotify => match &self.playing {
                 Some(t) if t.artist.is_empty() => t.title.clone(),
@@ -1398,24 +1399,24 @@ impl App {
                 n => self.messages[(self.slide_to as i64).rem_euclid(n as i64) as usize].text.clone(),
             },
             Kind::Game(g) => {
-                self.games.iter().find(|x| x.id == *g).map_or(String::new(), |g| format!("Jugar a {}", g.name))
+                self.games.iter().find(|x| x.id == *g).map_or(String::new(), |g| t!("play_game", g.name))
             }
-            Kind::Usage => "Consumo de Claude Code".into(),
-            Kind::Tray => "Iconos ocultos".into(),
+            Kind::Usage => t!("usage_title").into(),
+            Kind::Tray => t!("hidden_icons").into(),
             Kind::Net => match &self.net {
-                Net::None => "Sin conexión a Internet".into(),
-                Net::Wired(n) => format!("Cable: {n}"),
+                Net::None => t!("no_internet").into(),
+                Net::Wired(n) => t!("wired", n),
                 Net::Wifi(n, _) => format!("Wi-Fi: {n}"),
             },
             Kind::Bluetooth => self.bluetooth_tip(),
-            Kind::Vol if !self.vol.present => "Sin salida de audio".into(),
-            Kind::Vol if self.vol.muted => "Silenciado".into(),
-            Kind::Vol => format!("Volumen: {:.0} %", self.vol.level * 100.0),
+            Kind::Vol if !self.vol.present => t!("no_audio").into(),
+            Kind::Vol if self.vol.muted => t!("muted").into(),
+            Kind::Vol => t!("volume_tip", percent(self.vol.level as f64 * 100.0)),
             Kind::Battery => self.battery.map_or(String::new(), |b| {
-                format!("Batería: {} %{}", b.percent, if b.charging { ", enchufada" } else { "" })
+                t!(if b.charging { "battery_plugged" } else { "battery_tip" }, percent(b.percent as f64))
             }),
-            Kind::Prefs => "Preferencias de la barra".into(),
-            _ => "Calendario y notificaciones".into(),
+            Kind::Prefs => t!("prefs_tip").into(),
+            _ => t!("clock_tip").into(),
         }
     }
 
@@ -1529,7 +1530,7 @@ impl App {
                 let (icons, hot, size) = (&p.icons, &p.hot, p.size);
                 self.gfx.paint(&p.face, size.0, size.1, s, |d| {
                     if icons.is_empty() {
-                        d.text("No hay iconos ocultos", 0.0, 0.0, size.0, size.1, 12.5, false, Align::Center, DIM);
+                        d.text(t!("no_hidden_icons"), 0.0, 0.0, size.0, size.1, 12.5, false, Align::Center, DIM);
                     }
                     for (i, t) in icons.iter().enumerate() {
                         let (x, y) = (8.0 + (i % 6) as f32 * 42.0, 8.0 + (i / 6) as f32 * 42.0);
@@ -1565,27 +1566,27 @@ impl App {
                 p.size = (330.0, 268.0);
                 let c = &self.claude;
                 self.gfx.paint(&p.face, 330.0, 268.0, s, |d| {
-                    d.text("Consumo de Claude Code", 18.0, 12.0, 294.0, 24.0, 14.0, true, Align::Left, WHITE);
+                    d.text(t!("usage_title"), 18.0, 12.0, 294.0, 24.0, 14.0, true, Align::Left, WHITE);
                     let mut y = 42.0;
-                    for (n, l) in [("Límite de 5 horas", c.five_hour), ("Límite semanal", c.seven_day)] {
+                    for (n, l) in [(t!("limit_5h"), c.five_hour), (t!("limit_week"), c.seven_day)] {
                         d.text(n, 18.0, y, 150.0, 18.0, 12.0, false, Align::Left, WHITE);
-                        let t = l.as_ref().map_or("sin datos aún".into(), |l| format!("{:.0} %", l.percent));
+                        let t = l.as_ref().map_or(t!("no_data").into(), |l| percent(l.percent));
                         d.text(&t, 212.0, y, 100.0, 18.0, 12.0, true, Align::Right, WHITE);
                         let f = l.map_or(0.0, |l| l.percent);
                         d.bar(18.0, y + 20.0, 294.0, 6.0, f as f32 / 100.0, limit_color(f));
-                        let t = l.as_ref().map_or("Se actualiza al usar Claude Code".into(), resets);
+                        let t = l.as_ref().map_or(t!("updates_hint").into(), resets);
                         d.text(&t, 18.0, y + 28.0, 294.0, 16.0, 10.5, false, Align::Left, DIM);
                         y += 52.0;
                     }
                     d.rounded(18.0, 152.0, 294.0, 1.0, 0.5, FAINT);
-                    d.text("Tokens", 18.0, 158.0, 120.0, 18.0, 11.0, false, Align::Left, DIM);
-                    d.text("Hoy", 150.0, 158.0, 76.0, 18.0, 11.0, false, Align::Right, DIM);
-                    d.text("7 días", 236.0, 158.0, 76.0, 18.0, 11.0, false, Align::Right, DIM);
+                    d.text(t!("tokens"), 18.0, 158.0, 120.0, 18.0, 11.0, false, Align::Left, DIM);
+                    d.text(t!("today"), 150.0, 158.0, 76.0, 18.0, 11.0, false, Align::Right, DIM);
+                    d.text(t!("week"), 236.0, 158.0, 76.0, 18.0, 11.0, false, Align::Right, DIM);
                     let rows = [
-                        ("Entrada", c.today.input, c.week.input),
-                        ("Salida", c.today.output, c.week.output),
-                        ("Caché escrita", c.today.cache_write, c.week.cache_write),
-                        ("Caché leída (aparte)", c.today.cache_read, c.week.cache_read),
+                        (t!("input"), c.today.input, c.week.input),
+                        (t!("output"), c.today.output, c.week.output),
+                        (t!("cache_write"), c.today.cache_write, c.week.cache_write),
+                        (t!("cache_read"), c.today.cache_read, c.week.cache_read),
                     ];
                     let mut y = 177.0;
                     for (i, (n, a, b)) in rows.into_iter().enumerate() {
@@ -1962,24 +1963,24 @@ impl App {
     fn volume_rows(&mut self) -> Vec<Body> {
         let v = self.vol;
         let value = match v {
-            _ if !v.present => "sin salida".into(),
-            _ if v.muted => "silenciado".into(),
-            _ => format!("{:.0} %", v.level * 100.0),
+            _ if !v.present => t!("no_output").into(),
+            _ if v.muted => t!("muted_short").into(),
+            _ => percent(v.level as f64 * 100.0),
         };
         let mut r = vec![
-            Body::Title { text: "Volumen".into(), value, power: None },
+            Body::Title { text: t!("volume").into(), value, power: None },
             Body::Slider {
                 app: None, glyph: volume_glyph(&v), mute: Act::Mute, volume: Act::Volume,
                 level: if v.present { v.level } else { 0.0 }, muted: v.muted,
             },
             Body::Line,
-            Body::Label("Salida de sonido".into()),
+            Body::Label(t!("sound_output").into()),
         ];
         r.extend(system::outputs().into_iter().map(|o| {
             Body::Item(Row { act: Some(Act::Output(o.id)), text: o.name, current: o.current, ..Default::default() })
         }));
         r.push(Body::Line);
-        r.push(Body::Fold { act: Act::Fold(MIXER), text: MIXER.into(), value: String::new(), open: self.fold == Some(MIXER) });
+        r.push(Body::Fold { act: Act::Fold(MIXER), text: t!(MIXER).into(), value: String::new(), open: self.fold == Some(MIXER) });
         if self.fold != Some(MIXER) {
             return r;
         }
@@ -2005,9 +2006,9 @@ impl App {
         let mut r = vec![Body::Title { text: "Bluetooth".into(), value: String::new(), power: Some((Act::BtPower, b.on)) }];
         for d in &b.devices {
             let detail = match b.busy {
-                Some((a, on)) if a == d.address => if on { "Conectando…" } else { "Desconectando…" },
-                _ if b.failed == Some(d.address) => "No responde",
-                _ if d.connected => "Conectado",
+                Some((a, on)) if a == d.address => if on { t!("connecting") } else { t!("disconnecting") },
+                _ if b.failed == Some(d.address) => t!("no_answer"),
+                _ if d.connected => t!("connected"),
                 _ => "",
             };
             r.push(Body::Item(Row {
@@ -2016,11 +2017,11 @@ impl App {
             }));
         }
         if b.devices.is_empty() {
-            let t = if b.on { "No hay auriculares ni altavoces" } else { "Apagado" };
+            let t = if b.on { t!("no_devices") } else { t!("off") };
             r.push(Body::Item(Row { text: t.into(), ..Default::default() }));
         }
         r.push(Body::Line);
-        r.push(Body::Item(Row { act: Some(Act::BtMore), text: "Añadir dispositivo".into(), ..Default::default() }));
+        r.push(Body::Item(Row { act: Some(Act::BtMore), text: t!("add_device").into(), ..Default::default() }));
         r
     }
 
@@ -2030,19 +2031,19 @@ impl App {
         let link = |a, t: &str| Body::Item(Row { act: Some(a), text: t.into(), ..Default::default() });
         let mut r = vec![match w.present {
             true => Body::Title { text: "Wi-Fi".into(), value: String::new(), power: Some((Act::WifiPower, w.on)) },
-            false => Body::Title { text: "Red".into(), value: String::new(), power: None },
+            false => Body::Title { text: t!("network").into(), value: String::new(), power: None },
         }];
         if let Net::Wired(n) = &self.net {
             r.push(Body::Item(Row {
-                text: n.clone(), detail: "Por cable".into(), current: true, glyph: "\u{E839}", ..Default::default()
+                text: n.clone(), detail: t!("by_cable").into(), current: true, glyph: "\u{E839}", ..Default::default()
             }));
         }
         for n in w.networks.iter().take(7) {
             let failed = w.failed.as_ref() == Some(&n.name);
             let detail = match () {
-                _ if w.busy.as_ref() == Some(&n.name) => "Conectando…",
-                _ if failed => "No conecta",
-                _ if !n.connected && !n.profile.is_empty() => "Guardada",
+                _ if w.busy.as_ref() == Some(&n.name) => t!("connecting"),
+                _ if failed => t!("cant_connect"),
+                _ if !n.connected && !n.profile.is_empty() => t!("saved"),
                 _ => "",
             };
             r.push(Body::Item(Row {
@@ -2051,17 +2052,17 @@ impl App {
             }));
         }
         match () {
-            _ if !w.present => r.extend((self.net == Net::None).then(|| note("Sin conexión"))),
-            _ if !w.on => r.push(note("Apagado")),
+            _ if !w.present => r.extend((self.net == Net::None).then(|| note(t!("offline")))),
+            _ if !w.on => r.push(note(t!("off"))),
             _ if w.denied => {
-                r.push(note("Windows pide permiso de ubicación"));
-                r.push(link(Act::WifiAllow, "Dar permiso"));
+                r.push(note(t!("location_needed")));
+                r.push(link(Act::WifiAllow, t!("allow")));
             }
-            _ if w.networks.is_empty() => r.push(note("Buscando redes…")),
+            _ if w.networks.is_empty() => r.push(note(t!("searching"))),
             _ => {}
         }
         r.push(Body::Line);
-        r.push(if w.present && w.on { link(Act::WifiMore, "Más redes") } else { link(Act::NetMore, "Configuración de red") });
+        r.push(if w.present && w.on { link(Act::WifiMore, t!("more_networks")) } else { link(Act::NetMore, t!("network_settings")) });
         r
     }
 
@@ -2106,6 +2107,12 @@ impl App {
             Some(Act::Level(i)) => {
                 self.cfg.tint = glass::LEVELS[i].1;
                 self.restyle(GLASS)?;
+            }
+            Some(Act::Language(l)) => {
+                self.cfg.language = l.into();
+                crate::idiomas::set(l);
+                self.icons.remove(system::SYSTEM_SOUNDS);
+                self.restyle(LANGUAGE)?;
             }
             Some(Act::StartIcon(i)) => {
                 self.cfg.start_icon = i.into();
@@ -2262,6 +2269,8 @@ impl App {
         c.hide_taskbar = self.cfg.hide_taskbar;
         if c != self.cfg {
             self.cfg = c;
+            crate::idiomas::set(&self.cfg.language);
+            self.icons.remove(system::SYSTEM_SOUNDS);
             let (m, dpi) = monitor();
             self.relayout(m, dpi * self.cfg.size)?;
         }
@@ -2386,20 +2395,20 @@ impl App {
 
     fn bluetooth_tip(&self) -> String {
         let b = &self.bt;
-        let name = |a: u64| b.devices.iter().find(|d| d.address == a).map_or("el dispositivo", |d| &d.name);
+        let name = |a: u64| b.devices.iter().find(|d| d.address == a).map_or(t!("the_device"), |d| &d.name);
         if let Some((a, on)) = b.busy {
-            return format!("{} {}…", if on { "Conectando" } else { "Desconectando" }, name(a));
+            return t!(if on { "bt_connecting" } else { "bt_disconnecting" }, name(a));
         }
         if let Some(a) = b.failed {
-            return format!("{} no responde. ¿Está encendido y cerca?", name(a));
+            return t!("bt_failed", name(a));
         }
         let on: Vec<&str> = b.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
         match b.devices.as_slice() {
-            _ if !b.on => "Bluetooth apagado".into(),
+            _ if !b.on => t!("bt_off").into(),
             _ if !on.is_empty() => on.join(", "),
             [] => "Bluetooth".into(),
-            [d] => format!("Conectar {}", d.name),
-            _ => "Bluetooth: nada conectado".into(),
+            [d] => t!("bt_connect", d.name),
+            _ => t!("bt_none").into(),
         }
     }
 
@@ -2475,7 +2484,7 @@ impl App {
     /// Guarda el nombre y el icono de una app para dibujarlos en los paneles.
     fn know_app(&mut self, key: &str) {
         self.icons.entry(key.to_string()).or_insert_with(|| match key {
-            system::SYSTEM_SOUNDS => ("Sistema".into(), None),
+            system::SYSTEM_SOUNDS => (t!("system_sounds").into(), None),
             k => (wl::app_name(k), wl::app_icon(k, 48)),
         });
     }
@@ -2487,7 +2496,7 @@ impl App {
             return Ok(());
         }
         let row = |id: u32, t: &str| Body::Item(Row { act: Some(Act::Pick(id)), text: t.into(), ..Default::default() });
-        let remove = || row(9, "Quitar del dock");
+        let remove = || row(9, t!("remove"));
         match k.clone() {
             Kind::App(key) => {
                 let wins: Vec<isize> =
@@ -2497,10 +2506,10 @@ impl App {
                     rows.push(Body::Line);
                 }
                 let pinned = self.cfg.is_pinned(&key);
-                rows.push(row(1, if wins.is_empty() { "Abrir" } else { "Nueva ventana" }));
-                rows.push(row(2, if pinned { "Desanclar del dock" } else { "Anclar al dock" }));
+                rows.push(row(1, if wins.is_empty() { t!("open") } else { t!("new_window") }));
+                rows.push(row(2, if pinned { t!("unpin") } else { t!("pin") }));
                 if !wins.is_empty() {
-                    rows.push(row(3, if wins.len() > 1 { "Cerrar todas las ventanas" } else { "Cerrar ventana" }));
+                    rows.push(row(3, if wins.len() > 1 { t!("close_all") } else { t!("close") }));
                 }
                 self.menu(k, rows, move |a, c| {
                     match c {
@@ -2531,7 +2540,7 @@ impl App {
                     return Ok(());
                 }
                 let rows = list.iter().enumerate().map(|(i, s)| {
-                    let detail = if s.pid.is_some() { "abierta".into() } else { claude::ago(s.modified) };
+                    let detail = if s.pid.is_some() { t!("session_open").into() } else { claude::ago(s.modified) };
                     Body::Item(Row { act: Some(Act::Pick(i as u32)), text: s.title.clone(), detail, ..Default::default() })
                 });
                 self.menu(k, rows.collect(), move |a, c| {
@@ -2542,7 +2551,7 @@ impl App {
                 })
             }
             Kind::Game(id) => {
-                let rows = vec![row(1, "Jugar"), row(2, "Ver en la biblioteca"), row(3, "Abrir Steam"), Body::Line, remove()];
+                let rows = vec![row(1, t!("play")), row(2, t!("library")), row(3, &t!("open_app", "Steam")), Body::Line, remove()];
                 self.menu(k, rows, move |a, c| {
                     match c {
                         1 => wl::open(&format!("steam://rungameid/{id}")),
@@ -2561,11 +2570,11 @@ impl App {
             Kind::Spotify => {
                 let mut rows = vec![];
                 if let Some(t) = &self.playing {
-                    rows.push(row(1, if t.playing { "Pausar" } else { "Reproducir" }));
-                    rows.push(row(2, "Siguiente"));
+                    rows.push(row(1, if t.playing { t!("pause") } else { t!("resume_play") }));
+                    rows.push(row(2, t!("next")));
                     rows.push(Body::Line);
                 }
-                rows.push(row(3, "Abrir Spotify"));
+                rows.push(row(3, &t!("open_app", "Spotify")));
                 rows.push(remove());
                 self.menu(k, rows, |a, c| {
                     match c {
@@ -2578,7 +2587,7 @@ impl App {
                 })
             }
             Kind::YouTube => {
-                let rows = vec![row(1, "Abrir YouTube"), row(2, "Suscripciones"), row(3, "Ver más tarde"), Body::Line, remove()];
+                let rows = vec![row(1, &t!("open_app", "YouTube")), row(2, t!("subscriptions")), row(3, t!("watch_later")), Body::Line, remove()];
                 self.menu(k, rows, |a, c| {
                     match c {
                         1 => a.click_youtube(),
@@ -2590,9 +2599,9 @@ impl App {
                 })
             }
             Kind::Trash => {
-                let mut rows = vec![row(1, "Abrir papelera")];
+                let mut rows = vec![row(1, t!("open_trash"))];
                 if self.trash > 0 {
-                    rows.push(row(2, "Vaciar papelera…"));
+                    rows.push(row(2, t!("empty_trash")));
                 }
                 rows.extend([Body::Line, remove()]);
                 self.menu(k, rows, |a, c| {
@@ -2604,14 +2613,14 @@ impl App {
                     Ok(())
                 })
             }
-            Kind::WhatsApp => self.menu(k, vec![row(1, "Abrir WhatsApp"), remove()], |a, c| {
+            Kind::WhatsApp => self.menu(k, vec![row(1, &t!("open_app", "WhatsApp")), remove()], |a, c| {
                 match c {
                     1 => a.open_or_focus(Kind::WhatsApp, WHATSAPP),
                     _ => a.toggle_widget("whatsapp")?,
                 }
                 Ok(())
             }),
-            Kind::Bluetooth => self.menu(k, vec![row(1, "Configuración de Bluetooth"), remove()], |a, c| {
+            Kind::Bluetooth => self.menu(k, vec![row(1, t!("bt_settings")), remove()], |a, c| {
                 match c {
                     1 => wl::open("ms-settings:bluetooth"),
                     _ => a.toggle_widget("bluetooth")?,
@@ -2619,8 +2628,8 @@ impl App {
                 Ok(())
             }),
             Kind::Vol => {
-                let mute = if self.vol.muted { "Activar sonido" } else { "Silenciar" };
-                self.menu(k, vec![row(1, mute), row(2, "Configuración de sonido")], |a, c| match c {
+                let mute = if self.vol.muted { t!("unmute") } else { t!("mute") };
+                self.menu(k, vec![row(1, mute), row(2, t!("sound_settings"))], |a, c| match c {
                     1 => a.set_volume(system::toggle_mute()),
                     _ => {
                         wl::open("ms-settings:sound");
@@ -2628,9 +2637,9 @@ impl App {
                     }
                 })
             }
-            Kind::Net => self.settings_menu(k, "Configuración de red", "ms-settings:network"),
-            Kind::Clock => self.settings_menu(k, "Ajustar fecha y hora", "ms-settings:dateandtime"),
-            Kind::Battery => self.settings_menu(k, "Configuración de energía", "ms-settings:powersleep"),
+            Kind::Net => self.settings_menu(k, t!("network_settings"), "ms-settings:network"),
+            Kind::Clock => self.settings_menu(k, t!("date_settings"), "ms-settings:dateandtime"),
+            Kind::Battery => self.settings_menu(k, t!("power_settings"), "ms-settings:powersleep"),
             Kind::Prefs => self.toggle_popup(PopKind::Prefs),
             _ => Ok(()),
         }
@@ -2677,47 +2686,53 @@ impl App {
     }
 
     fn prefs_rows(&self) -> Vec<Body> {
-        let fold = |t: &'static str, value: String| Body::Fold { act: Act::Fold(t), text: t.into(), value, open: self.fold == Some(t) };
+        let fold = |t: &'static str, value: String| Body::Fold { act: Act::Fold(t), text: t!(t).into(), value, open: self.fold == Some(t) };
         let option = |act, text: String, current| Body::Item(Row { act: Some(act), text, current, inset: true, ..Default::default() });
         let size = (self.cfg.size * 100.0).round() as u32;
         let mut r = vec![
             Body::Title { text: "Liquid Dock".into(), value: env!("CARGO_PKG_VERSION").into(), power: None },
-            fold(SIZE, format!("{size} %")),
+            fold(SIZE, percent(size as f64)),
         ];
         if self.fold == Some(SIZE) {
-            r.extend(SIZES.map(|s| option(Act::Size(s), format!("{s} %"), s == size)));
+            r.extend(SIZES.map(|s| option(Act::Size(s), percent(s as f64), s == size)));
         }
         let theme = glass::theme(&self.cfg.theme);
-        r.push(fold(THEME, theme.name.into()));
+        r.push(fold(THEME, t!(&format!("theme_{}", theme.id)).into()));
         if self.fold == Some(THEME) {
             r.extend(glass::THEMES.iter().map(|t| Body::Item(Row {
-                act: Some(Act::Theme(t.id)), text: t.name.into(), current: t.id == theme.id, inset: true,
+                act: Some(Act::Theme(t.id)), text: t!(&format!("theme_{}", t.id)).into(), current: t.id == theme.id, inset: true,
                 swatch: Some((t.from, t.to)), ..Default::default()
             })));
         }
         let level = glass::level(self.cfg.tint);
-        r.push(fold(GLASS, level.map_or("A medida".into(), |i| glass::LEVELS[i].0.into())));
+        r.push(fold(GLASS, level.map_or(t!("custom").into(), |i| t!(&format!("glass_{}", glass::LEVELS[i].0)).into())));
         if self.fold == Some(GLASS) {
-            r.extend(glass::LEVELS.iter().enumerate().map(|(i, l)| option(Act::Level(i), l.0.into(), level == Some(i))));
+            r.extend(glass::LEVELS.iter().enumerate().map(|(i, l)| option(Act::Level(i), t!(&format!("glass_{}", l.0)).into(), level == Some(i))));
         }
-        let icon = START_ICONS.iter().find(|i| i.0 == self.cfg.start_icon).map_or("", |i| i.1);
+        let icon = START_ICONS.iter().find(|i| **i == self.cfg.start_icon).map_or("", |i| t!(&format!("start_{i}")));
         r.push(fold(START_ICON, icon.into()));
         if self.fold == Some(START_ICON) {
-            r.extend(START_ICONS.map(|(id, name)| option(Act::StartIcon(id), name.into(), id == self.cfg.start_icon)));
+            r.extend(START_ICONS.map(|id| option(Act::StartIcon(id), t!(&format!("start_{id}")).into(), id == self.cfg.start_icon)));
         }
         r.push(fold(WIDGET_LIST, String::new()));
         if self.fold == Some(WIDGET_LIST) {
-            r.extend(WIDGETS.map(|(id, name)| match self.has_app(id) {
+            r.extend(WIDGETS.map(|(id, name)| (id, if name.is_empty() { t!("trash") } else { name })).map(|(id, name)| match self.has_app(id) {
                 true => Body::Switch { act: Act::Widget(id), text: name.into(), on: self.shown(id), inset: true },
                 false => {
-                    let detail = if id == "bluetooth" { "Sin adaptador" } else { "No instalado" };
+                    let detail = if id == "bluetooth" { t!("no_adapter") } else { t!("not_installed") };
                     Body::Item(Row { text: name.into(), detail: detail.into(), inset: true, ..Default::default() })
                 }
             }));
         }
+        let languages = [(crate::idiomas::AUTO, t!("auto"))].into_iter().chain(crate::idiomas::all());
+        let chosen = languages.clone().find(|l| l.0 == self.cfg.language).map_or(t!("auto"), |l| l.1);
+        r.push(fold(LANGUAGE, chosen.into()));
+        if self.fold == Some(LANGUAGE) {
+            r.extend(languages.map(|(id, name)| option(Act::Language(id), name.into(), name == chosen)));
+        }
         r.push(Body::Line);
-        r.push(Body::Switch { act: Act::Autostart, text: "Iniciar con Windows".into(), on: crate::autostart(), inset: false });
-        for (act, text) in [(Act::EditConfig, "Editar el archivo de configuración"), (Act::Quit, "Salir de Liquid Dock")] {
+        r.push(Body::Switch { act: Act::Autostart, text: t!("autostart").into(), on: crate::autostart(), inset: false });
+        for (act, text) in [(Act::EditConfig, t!("edit_config")), (Act::Quit, t!("quit"))] {
             r.push(Body::Item(Row { act: Some(act), text: text.into(), ..Default::default() }));
         }
         r

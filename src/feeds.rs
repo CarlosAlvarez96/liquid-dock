@@ -365,6 +365,11 @@ impl Steam {
 
 // -------------------------------------------------------------------- demostración
 
+/// Datos inventados de la demostración: en español o, para los demás idiomas, en inglés.
+pub fn invented(es: &'static str, en: &'static str) -> &'static str {
+    if crate::idiomas::is("es") { es } else { en }
+}
+
 /// Datos inventados para `liquid-dock --demo`: capturas sin nada personal, salvo los juegos.
 pub fn demo() -> crate::Data {
     use crate::claude::{Limit, Session, Snapshot, Tokens};
@@ -377,12 +382,13 @@ pub fn demo() -> crate::Data {
             data.extend([b as u8, g as u8, r as u8, 255]);
         }
     }
+    let say = invented;
     let message = |id, from: &str, text: &str| Message { id, from: from.into(), text: text.into(), at: now - 60 };
     crate::Data {
         wifi: crate::wifi::State {
             present: true,
             on: true,
-            networks: [("Mi red", 4, true, true, "Mi red"), ("Oficina", 3, true, false, "Oficina"), ("Vecinos 5G", 2, true, false, ""), ("Cafetería", 1, false, false, "")]
+            networks: [(say("Mi red", "My network"), 4, true, true, say("Mi red", "My network")), (say("Oficina", "Office"), 3, true, false, say("Oficina", "Office")), (say("Vecinos 5G", "Neighbors 5G"), 2, true, false, ""), (say("Cafetería", "Café"), 1, false, false, "")]
                 .map(|(name, bars, secure, connected, profile)| crate::wifi::Network {
                     name: name.into(), bars, secure, connected, profile: profile.into(),
                 })
@@ -393,25 +399,25 @@ pub fn demo() -> crate::Data {
             present: true,
             on: true,
             devices: vec![
-                crate::bluetooth::Device { address: 1, name: "Auriculares".into(), connected: true },
-                crate::bluetooth::Device { address: 2, name: "Altavoz del salón".into(), connected: false },
+                crate::bluetooth::Device { address: 1, name: say("Auriculares", "Headphones").into(), connected: true },
+                crate::bluetooth::Device { address: 2, name: say("Altavoz del salón", "Living room speaker").into(), connected: false },
             ],
             ..Default::default()
         },
         playing: Some(Track {
-            title: "Luces de neón".into(),
-            artist: "Los Inventados".into(),
+            title: say("Luces de neón", "Neon Lights").into(),
+            artist: say("Los Inventados", "The Made-Ups").into(),
             art: Some(Art(Arc::new(Pixels { w: 128, h: 128, data }))),
             playing: true,
             clock: (now - 95) * 1000,
             duration: 214_000,
         }),
-        messages: vec![message(2, "Ana", "¿Quedamos a las ocho?"), message(1, "Equipo", "Luis: ¡ya está subido!")],
+        messages: vec![message(2, "Ana", say("¿Quedamos a las ocho?", "Dinner at eight?")), message(1, say("Equipo", "Team"), say("Luis: ¡ya está subido!", "Luis: it's live!"))],
         games: Steam::default().recent(),
         claude: Snapshot {
             sessions: vec![Session {
                 id: "demo".into(),
-                title: "Rediseñar la web".into(),
+                title: say("Rediseñar la web", "Redesign the website").into(),
                 cwd: "C:\\".into(),
                 modified: now,
                 pid: Some(std::process::id()),
@@ -422,7 +428,7 @@ pub fn demo() -> crate::Data {
             five_hour: Some(Limit { percent: 37.0, resets_at: now + 7_800 }),
             seven_day: Some(Limit { percent: 58.0, resets_at: now + 260_000 }),
         },
-        net: crate::system::Net::Wifi("Mi red".into(), 4),
+        net: crate::system::Net::Wifi(say("Mi red", "My network").into(), 4),
         battery: Some(crate::system::Battery { percent: 76, charging: false }),
         installed: Installed { claude: true, spotify: true, whatsapp: true, steam: true },
         vol: crate::system::Volume { level: 0.6, muted: false, present: true },

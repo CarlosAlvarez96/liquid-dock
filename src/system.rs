@@ -59,7 +59,7 @@ fn fake() -> Option<std::sync::MutexGuard<'static, Fake>> {
             std::sync::Mutex::new(Fake {
                 vol: Volume { level: 0.6, muted: false, present: true },
                 apps: vec![app(crate::feeds::spotify(), 0.8), app(crate::feeds::WHATSAPP.into(), 0.45), app(SYSTEM_SOUNDS.into(), 0.3)],
-                outputs: vec![out("Altavoces", false), out("Auriculares", true)],
+                outputs: vec![out(crate::feeds::invented("Altavoces", "Speakers"), false), out(crate::feeds::invented("Auriculares", "Headphones"), true)],
             })
         })
     });

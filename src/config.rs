@@ -17,6 +17,8 @@ pub struct Config {
     pub tint: f32,
     /// Color del cristal: uno de `glass::THEMES`.
     pub theme: String,
+    /// "auto" (el de Windows) o uno de los de `idiomas/`.
+    pub language: String,
     pub hide_taskbar: bool,
     /// Widgets que el usuario ha quitado: "claude", "spotify", "youtube", "whatsapp" o "steam".
     pub hidden: Vec<String>,
@@ -31,7 +33,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, theme: "original".into(), hide_taskbar: true, hidden: vec![], extras: vec![], widgets: None, order: vec![] }
+        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, theme: "original".into(), language: crate::idiomas::AUTO.into(), hide_taskbar: true, hidden: vec![], extras: vec![], widgets: None, order: vec![] }
     }
 }
 
@@ -82,15 +84,32 @@ impl Config {
                 let _ = std::fs::remove_dir_all(old);
             }
         }
+        let asked = Self::asked_language();
         if !path().exists() {
-            return (Self::default(), true);
+            let language = asked.map_or(crate::idiomas::AUTO.into(), |a| a.0);
+            return (Self { language, ..Self::default() }, true);
         }
-        let c = Self::read().unwrap_or_else(|| {
+        let mut c = Self::read().unwrap_or_else(|| {
             // No perder un archivo que el usuario editó mal.
             let _ = std::fs::copy(path(), data_dir().join("config.invalid.json"));
             Self::default()
         });
+        if let Some((l, _)) = asked.filter(|a| !a.1 || c.language == crate::idiomas::AUTO) {
+            c.language = l;
+            c.save();
+        }
         (c, false)
+    }
+
+    /// El idioma que se eligió en el instalador, que lo deja en `language.txt` para una sola vez.
+    /// Con "keep" no pisa el que se haya elegido después en el engranaje.
+    fn asked_language() -> Option<(String, bool)> {
+        let file = data_dir().join("language.txt");
+        let s = std::fs::read_to_string(&file).ok()?;
+        let _ = std::fs::remove_file(file);
+        let mut words = s.trim_start_matches('\u{feff}').split_whitespace();
+        let l = words.next().filter(|l| crate::idiomas::all().any(|a| a.0 == *l))?;
+        Some((l.into(), words.next() == Some("keep")))
     }
 
     pub fn save(&self) {

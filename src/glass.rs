@@ -10,7 +10,6 @@ pub fn backdrop(c: &Compositor) -> Result<CompositionBrush> {
 /// Color del cristal. El tinte va de `from` a `to`, de izquierda a derecha.
 pub struct Theme {
     pub id: &'static str,
-    pub name: &'static str,
     pub from: [f32; 3],
     pub to: [f32; 3],
     /// Opacidad que se suma a la elegida: los colores vivos necesitan algo más para verse.
@@ -20,12 +19,12 @@ pub struct Theme {
 }
 
 pub const THEMES: [Theme; 6] = [
-    Theme { id: "original", name: "Original", from: [0.06, 0.07, 0.10], to: [0.06, 0.07, 0.10], extra: 0.0, light: false },
-    Theme { id: "claro", name: "Claro", from: [0.97, 0.98, 1.0], to: [0.97, 0.98, 1.0], extra: 0.36, light: true },
-    Theme { id: "oceano", name: "Océano", from: [0.02, 0.16, 0.42], to: [0.0, 0.30, 0.36], extra: 0.34, light: false },
-    Theme { id: "aurora", name: "Aurora", from: [0.32, 0.10, 0.52], to: [0.0, 0.29, 0.32], extra: 0.34, light: false },
-    Theme { id: "atardecer", name: "Atardecer", from: [0.42, 0.06, 0.38], to: [0.50, 0.15, 0.03], extra: 0.34, light: false },
-    Theme { id: "bosque", name: "Bosque", from: [0.02, 0.24, 0.16], to: [0.11, 0.26, 0.06], extra: 0.34, light: false },
+    Theme { id: "original", from: [0.06, 0.07, 0.10], to: [0.06, 0.07, 0.10], extra: 0.0, light: false },
+    Theme { id: "claro", from: [0.97, 0.98, 1.0], to: [0.97, 0.98, 1.0], extra: 0.36, light: true },
+    Theme { id: "oceano", from: [0.02, 0.16, 0.42], to: [0.0, 0.30, 0.36], extra: 0.34, light: false },
+    Theme { id: "aurora", from: [0.32, 0.10, 0.52], to: [0.0, 0.29, 0.32], extra: 0.34, light: false },
+    Theme { id: "atardecer", from: [0.42, 0.06, 0.38], to: [0.50, 0.15, 0.03], extra: 0.34, light: false },
+    Theme { id: "bosque", from: [0.02, 0.24, 0.16], to: [0.11, 0.26, 0.06], extra: 0.34, light: false },
 ];
 
 /// Brillo blanco del cristal arriba, a media altura y abajo. Más, y el texto claro deja de leerse.
@@ -34,7 +33,7 @@ pub const SHINE: [f32; 3] = [0.12, 0.04, 0.02];
 pub const LIFT: f32 = 0.4;
 
 /// Opacidad del tinte en cada nivel de cristal.
-pub const LEVELS: [(&str, f32); 3] = [("Transparente", 0.06), ("Normal", 0.22), ("Opaco", 0.5)];
+pub const LEVELS: [(&str, f32); 3] = [("transparente", 0.06), ("normal", 0.22), ("opaco", 0.5)];
 
 pub fn theme(id: &str) -> &'static Theme {
     THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0])
@@ -53,7 +52,7 @@ mod tests {
         let c = crate::config::Config::default();
         assert_eq!(theme(&c.theme).id, "original");
         assert_eq!(theme("no existe").id, "original");
-        assert_eq!(level(c.tint).map(|i| LEVELS[i].0), Some("Normal"));
+        assert_eq!(level(c.tint).map(|i| LEVELS[i].0), Some("normal"));
         assert_eq!(level(0.3), None);
     }
 
@@ -77,9 +76,9 @@ mod tests {
                             let (a, b) = (light(mix(ink, glass, text)), light(glass));
                             (a.max(b) + 0.05) / (a.min(b) + 0.05)
                         })).fold(99.0, f32::min);
-                        println!("{} {tint} {place} {text}: {k:.1}", t.name);
+                        println!("{} {tint} {place} {text}: {k:.1}", t.id);
                         if k < min {
-                            bad.push(format!("{} {tint} {place} {text}: {k:.1}", t.name));
+                            bad.push(format!("{} {tint} {place} {text}: {k:.1}", t.id));
                         }
                     }
                 }
