@@ -1,6 +1,6 @@
 [package]
 name = "liquid-dock"
-version = "0.9.0"
+version = "0.9.2"
 edition = "2021"
 description = "Dock de cristal para Windows 11"
 

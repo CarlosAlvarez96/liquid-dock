@@ -214,6 +214,25 @@ impl Painter<'_> {
         }
     }
 
+    /// El muñeco de Claude Code, centrado y con unos `w` de ancho. `scale` ajusta sus cuadros a píxeles enteros.
+    pub fn mascot(&self, cx: f32, cy: f32, w: f32, scale: f32) {
+        const BODY: Rgba = [0.85, 0.467, 0.341, 1.0];
+        const EYES: Rgba = [0.15, 0.15, 0.14, 1.0];
+        let u = (w * scale / 16.0).round().max(1.0);
+        let (x, y) = ((cx * scale - 8.0 * u).round(), (cy * scale - 5.0 * u).round());
+        let part = |l: f32, t: f32, w: f32, h: f32, c| {
+            self.rounded((x + l * u) / scale, (y + t * u) / scale, w * u / scale, h * u / scale, 0.0, c)
+        };
+        part(2.0, 0.0, 12.0, 8.0, BODY);
+        part(0.0, 4.0, 16.0, 2.0, BODY);
+        for leg in [3.0, 5.0, 10.0, 12.0] {
+            part(leg, 8.0, 1.0, 2.0, BODY);
+        }
+        for eye in [4.0, 11.0] {
+            part(eye, 2.0, 1.0, 2.0, EYES);
+        }
+    }
+
     /// Engranaje de línea con una L, al estilo de los iconos de red y volumen de Windows.
     pub fn gear(&self, cx: f32, cy: f32, c: Rgba) {
         const TEETH: usize = 8;

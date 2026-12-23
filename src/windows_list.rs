@@ -436,3 +436,72 @@ fn link_target(p: &std::path::Path) -> Option<String> {
         (n > 0).then(|| String::from_utf16_lossy(&b[..n]))
     }
 }
+
+/// Parte visible de un icono, sin el margen transparente: (x, y, ancho, alto), de 0 a 1.
+pub fn visible(p: &Pixels) -> Option<(f32, f32, f32, f32)> {
+    let (mut l, mut t, mut r, mut b) = (p.w, p.h, 0, 0);
+    for y in 0..p.h {
+        for x in 0..p.w {
+            // Las sombras suaves no cuentan.
+            if p.data[((y * p.w + x) * 4 + 3) as usize] > 60 {
+                (l, t, r, b) = (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1));
+            }
+        }
+    }
+    let (w, h) = (p.w as f32, p.h as f32);
+    (r > l && b > t).then(|| (l as f32 / w, t as f32 / h, (r - l) as f32 / w, (b - t) as f32 / h))
+}
+
+/// Aumento con el que un icono pesa a la vista lo mismo que los demás, según su parte visible.
+pub fn even(w: f32, h: f32) -> f32 {
+    // Igual media de ancho y alto, sin salirse del hueco ni sobresalir de la fila.
+    (0.89 / (w * h).sqrt()).min(1.0 / w).min(0.93 / h).min(1.4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iconos_parejos() {
+        // Medidas reales: Chrome, Terminal, Bloc de notas, Explorador, Configuración y uno con mucho margen.
+        for (w, h) in [(1.0, 1.0), (1.0, 0.76), (0.76, 1.0), (1.0, 0.88), (1.0, 0.95), (0.5, 0.5)] {
+            let f = even(w, h);
+            assert!(w * f <= 1.001 && h * f <= 0.931, "{w} x {h}");
+            assert!(h * f >= 0.69, "{w} x {h} queda en {}", h * f);
+        }
+        assert!((0.95 * even(1.0, 0.95)) / (0.76 * even(1.0, 0.76)) < 1.15);
+    }
+
+    #[test]
+    fn margen_transparente() {
+        let mut p = Pixels { w: 10, h: 10, data: vec![0; 400] };
+        for (x, y) in [(2, 3), (7, 8)] {
+            p.data[(y * 10 + x) * 4 + 3] = 255;
+        }
+        p.data[3] = 20;
+        let v = visible(&p).unwrap();
+        for (a, b) in [(v.0, 0.2), (v.1, 0.3), (v.2, 0.6), (v.3, 0.6)] {
+            assert!((a - b).abs() < 0.001, "{v:?}");
+        }
+        assert!(visible(&Pixels { w: 2, h: 2, data: vec![0; 16] }).is_none());
+    }
+
+    #[test]
+    #[ignore]
+    fn medir_iconos() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        }
+        let mut keys: Vec<String> = taskbar_pins().into_iter().chain(list().into_iter().map(|w| w.key)).collect();
+        keys.extend(["windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel".into(), crate::feeds::spotify(), crate::feeds::WHATSAPP.into()]);
+        keys.sort();
+        keys.dedup();
+        for k in keys {
+            if let Some(p) = app_icon(&k, 82) {
+                let v = visible(&p).unwrap_or_default();
+                println!("{:<34} {:.2} x {:.2}  media {:.2}  centro {:.2},{:.2}", app_name(&k).chars().take(32).collect::<String>(), v.2, v.3, (v.2 * v.3).sqrt(), v.0 + v.2 / 2.0, v.1 + v.3 / 2.0);
+            }
+        }
+    }
+}

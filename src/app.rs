@@ -701,16 +701,20 @@ impl App {
         let px = own.and_then(|w| wl::window_icon(wl::h(w.hwnd), size)).or_else(|| wl::app_icon(key, size));
         self.gfx.paint(&it.face, big, big, self.scale, |p| {
             match &px {
-            Some(i) => {
-                let f = (big / i.w as f32).min(big / i.h as f32);
-                let (iw, ih) = (i.w as f32 * f, i.h as f32 * f);
-                p.image(i, (big - iw) / 2.0, (big - ih) / 2.0, iw, ih)
-            }
-            None => {
-                p.rounded(2.0, 2.0, big - 4.0, big - 4.0, big * 0.22, FAINT);
-                let l: String = wl::app_name(key).chars().take(1).collect();
-                p.text(&l.to_uppercase(), 0.0, 0.0, big, big, big * 0.5, true, Align::Center, WHITE);
-            }
+                Some(i) => {
+                    let f = (big / i.w as f32).min(big / i.h as f32);
+                    let (x, y, w, h) = wl::visible(i).unwrap_or((0.0, 0.0, 1.0, 1.0));
+                    // Proporciones respecto al hueco: un icono que no es cuadrado ya llega encogido.
+                    let (iw, ih) = (i.w as f32 * f, i.h as f32 * f);
+                    let e = wl::even(w * iw / big, h * ih / big);
+                    let (iw, ih) = (iw * e, ih * e);
+                    p.image(i, big / 2.0 - (x + w / 2.0) * iw, big / 2.0 - (y + h / 2.0) * ih, iw, ih)
+                }
+                None => {
+                    p.rounded(big * 0.055, big * 0.055, big * 0.89, big * 0.89, big * 0.2, FAINT);
+                    let l: String = wl::app_name(key).chars().take(1).collect();
+                    p.text(&l.to_uppercase(), 0.0, 0.0, big, big, big * 0.5, true, Align::Center, WHITE);
+                }
             }
             if badge > 0 {
                 let d = big * 0.42;
@@ -885,7 +889,7 @@ impl App {
             Kind::YouTube => {
                 let big = self.cfg.icon_size * self.cfg.zoom;
                 self.gfx.paint(&it.face, big, big, s, |p| {
-                    p.rounded(big * 0.04, big * 0.17, big * 0.92, big * 0.66, big * 0.19, TUBE);
+                    p.rounded(0.0, big * 0.14, big, big * 0.72, big * 0.2, TUBE);
                     p.play(big * 0.5, big * 0.5, big * 0.27, [1.0; 4]);
                 })
             }
@@ -966,8 +970,7 @@ impl App {
             Kind::Session => {
                 let l = self.claude.sessions.first();
                 self.gfx.paint(&it.face, w, hh, s, |p| {
-                    p.rounded(4.0, 16.0, 34.0, 34.0, 9.0, CORAL);
-                    p.glyph("\u{E756}", 4.0, 16.0, 34.0, 34.0, 18.0, WHITE);
+                    p.mascot(21.0, hh / 2.0, 36.0, s);
                     if w <= SESSION_W {
                         if let Some(c) = l.filter(|l| l.pid.is_some()).map(|l| if l.busy { AMBER } else { GREEN }) {
                             p.rounded(17.0, 55.0, 8.0, 4.0, 2.0, c);
