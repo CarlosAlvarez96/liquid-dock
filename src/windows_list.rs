@@ -6,7 +6,8 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_FileDescription};
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
-use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IBindCtx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -385,6 +386,34 @@ pub fn host_window(mut pid: u32, wins: &[Win]) -> Option<HWND> {
         pid = *parents.get(&pid)?;
     }
     None
+}
+
+/// Va a la pestaña de Windows Terminal que lleva ese título; todas las ventanas son del mismo proceso.
+pub fn show_terminal_tab(title: String) {
+    use windows::Win32::UI::Accessibility::*;
+    let find = move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        let class = ui.CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from("CASCADIA_HOSTING_WINDOW_CLASS"))?;
+        let tab = ui.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_TabItemControlTypeId.0))?;
+        let windows = ui.GetRootElement()?.FindAll(TreeScope_Children, &class)?;
+        for i in 0..windows.Length()? {
+            let w = windows.GetElement(i)?;
+            let tabs = w.FindAll(TreeScope_Descendants, &tab)?;
+            for j in 0..tabs.Length()? {
+                let t = tabs.GetElement(j)?;
+                // Claude Code pone delante un símbolo con su estado.
+                let name = t.CurrentName()?.to_string();
+                if name == title || name.split_once(' ').is_some_and(|n| n.1 == title) {
+                    t.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)?.Select()?;
+                    activate(w.CurrentNativeWindowHandle()?);
+                    return Ok(());
+                }
+            }
+        }
+        windows::core::Result::Ok(())
+    };
+    std::thread::spawn(find);
 }
 
 /// Pulsa una combinación de teclas (p. ej. Win+N).

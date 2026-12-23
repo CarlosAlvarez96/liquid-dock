@@ -6,7 +6,8 @@ use chrono::{DateTime, Local, NaiveDate};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -54,9 +55,16 @@ pub struct Snapshot {
     pub seven_day: Option<Limit>,
 }
 
+/// Sesiones fijadas en el dock: se listan aunque sean antiguas.
+pub static PINNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Cuántas se listan, además de las fijadas y las abiertas.
+const RECENT: usize = 12;
+
 #[derive(Default)]
 struct FileState {
     offset: u64,
+    /// El que se pone con /rename; manda sobre el automático, que se sigue escribiendo después.
+    name: String,
     title: String,
     first_prompt: String,
     cwd: String,
@@ -96,12 +104,16 @@ impl Reader {
         collect(&claude_dir().join("projects"), 0, &mut files);
         files.sort_by(|a, b| b.1.cmp(&a.1));
         let recent = now - Duration::from_secs(8 * 86400);
+        let live = live_sessions();
+        let pinned = PINNED.lock().map(|p| p.clone()).unwrap_or_default();
+        let id_of = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let kept = |id: &String| live.contains_key(id) || pinned.contains(id);
         let mut mains = 0;
         for (path, modified, depth) in &files {
             if *depth == 1 {
                 mains += 1;
             }
-            if *modified > recent || (*depth == 1 && mains <= 10) {
+            if *modified > recent || (*depth == 1 && (mains <= RECENT + 4 || kept(&id_of(path)))) {
                 self.read_new(path);
             }
         }
@@ -117,15 +129,21 @@ impl Reader {
             }
         }
 
-        let live = live_sessions();
+        let mut others = 0;
         for (path, modified, _) in files.iter().filter(|f| f.2 == 1) {
             let Some(f) = self.files.get(path) else { continue };
             if f.sdk || f.cwd.is_empty() {
                 continue;
             }
-            let id = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            let id = id_of(path);
+            if !kept(&id) {
+                others += 1;
+                if others > RECENT {
+                    continue;
+                }
+            }
             let l = live.get(&id);
-            let title = [&f.title, &f.first_prompt].into_iter().find(|t| !t.is_empty()).cloned();
+            let title = [&f.name, &f.title, &f.first_prompt].into_iter().find(|t| !t.is_empty()).cloned();
             s.sessions.push(Session {
                 title: title.unwrap_or_else(|| t!("untitled_session").into()),
                 cwd: f.cwd.clone(),
@@ -134,9 +152,6 @@ impl Reader {
                 busy: l.is_some_and(|l| l.1),
                 id,
             });
-            if s.sessions.len() == 8 {
-                break;
-            }
         }
         (s.five_hour, s.seven_day) = read_limits();
         s
@@ -171,7 +186,7 @@ impl Reader {
             }
             match v["type"].as_str() {
                 Some("ai-title") => st.title = v["aiTitle"].as_str().unwrap_or("").into(),
-                Some("custom-title") => st.title = v["customTitle"].as_str().unwrap_or("").into(),
+                Some("custom-title") => st.name = v["customTitle"].as_str().unwrap_or("").into(),
                 Some("last-prompt") if st.first_prompt.is_empty() => {
                     st.first_prompt = v["lastPrompt"].as_str().unwrap_or("").chars().take(80).collect()
                 }
@@ -283,14 +298,22 @@ pub fn installed() -> bool {
     command().is_some() || claude_dir().join("projects").is_dir()
 }
 
-/// Abre la sesión en Windows Terminal.
+/// Abre una sesión guardada en una pestaña de Windows Terminal.
 pub fn resume(s: &Session) {
+    let cwd = if Path::new(&s.cwd).is_dir() { s.cwd.clone() } else { home().to_string_lossy().into() };
+    run(&cwd, &["--resume", &s.id]);
+}
+
+pub fn start() {
+    run(&home().to_string_lossy(), &[]);
+}
+
+fn run(cwd: &str, args: &[&str]) {
     let cmd = command().unwrap_or_else(|| vec!["claude".into()]);
-    let cwd = if std::path::Path::new(&s.cwd).is_dir() { s.cwd.clone() } else { home().to_string_lossy().into() };
     let mut c = std::process::Command::new("wt.exe");
-    // En wt, ';' separa comandos.
-    c.args(["-d", &cwd.replace(';', "\\;")]);
-    c.args(&cmd).args(["--resume", &s.id]);
+    // Pestaña nueva en la última ventana usada, o en una nueva si no hay. En wt, ';' separa comandos.
+    c.args(["-w", "0", "new-tab", "-d", &cwd.replace(';', "\\;")]);
+    c.args(&cmd).args(args);
     for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
         c.env_remove(k);
     }
@@ -298,8 +321,8 @@ pub fn resume(s: &Session) {
         use std::os::windows::process::CommandExt;
         let _ = std::process::Command::new(&cmd[0])
             .args(&cmd[1..])
-            .args(["--resume", &s.id])
-            .current_dir(&cwd)
+            .args(args)
+            .current_dir(cwd)
             .creation_flags(0x10) // CREATE_NEW_CONSOLE
             .spawn();
     }

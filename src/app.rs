@@ -125,6 +125,7 @@ enum PopKind {
     Bluetooth,
     Wifi,
     Prefs,
+    Sessions,
     Menu,
 }
 
@@ -431,6 +432,7 @@ impl App {
             reading: false,
             cfg_time: crate::config::modified(),
         };
+        a.share_pins();
         taskbar::register_appbar(input);
         a.place_stage();
         a.refresh_windows()?;
@@ -478,9 +480,10 @@ impl App {
         let icon = self.cfg.icon_size;
         let mut v = vec![];
         if self.shown("claude") {
-        let s = self.claude.sessions.first();
-        let sig = s.map(|s| format!("{}|{}|{}|{:?}", s.title, claude::ago(s.modified), s.busy, s.pid));
-        v.push((Kind::Session, 184.0, sig.unwrap_or_default()));
+        // Sin ninguna abierta queda solo la mascota, que da paso a las guardadas.
+        let s = self.live_session();
+        let sig = s.map(|s| format!("{}|{}|{:?}", s.title, s.busy, s.pid));
+        v.push((Kind::Session, if s.is_some() { 184.0 } else { SESSION_W }, sig.unwrap_or_default()));
         let c = &self.claude;
         v.push((
             Kind::Usage,
@@ -1002,19 +1005,16 @@ impl App {
                 p.rounded(0.0, 15.0, 1.0, hh - 30.0, 0.5, [1.0, 1.0, 1.0, 0.24])
             }),
             Kind::Session => {
-                let l = self.claude.sessions.first();
+                let l = self.live_session();
                 self.gfx.paint(&it.face, w, hh, s, |p| {
                     p.mascot(21.0, hh / 2.0, 36.0, s);
                     if w <= SESSION_W {
-                        if let Some(c) = l.filter(|l| l.pid.is_some()).map(|l| if l.busy { AMBER } else { GREEN }) {
+                        if let Some(c) = l.map(|l| if l.busy { AMBER } else { GREEN }) {
                             p.rounded(17.0, 55.0, 8.0, 4.0, 2.0, c);
                         }
                         return;
                     }
-                    let Some(l) = l else {
-                        p.text(t!("no_sessions"), 47.0, 0.0, w - 49.0, hh, 12.5, true, Align::Left, DIM);
-                        return;
-                    };
+                    let Some(l) = l else { return };
                     p.text(&l.title, 47.0, 14.0, w - 49.0, 20.0, 12.5, true, Align::Left, WHITE);
                     let (c, t) = match (l.pid, l.busy) {
                         (Some(_), true) => (AMBER, t!("working").to_string()),
@@ -1378,11 +1378,7 @@ impl App {
                 1 => t!("more_one").into(),
                 n => t!("more_many", n),
             },
-            Kind::Session => match self.claude.sessions.first() {
-                Some(s) if s.pid.is_some() => t!("go_to", s.title),
-                Some(s) => t!("resume_session", s.title),
-                None => t!("open_app", "Claude Code"),
-            },
+            Kind::Session => self.live_session().map_or(t!("sessions").into(), |s| t!("go_to", s.title)),
             Kind::YouTube => "YouTube".into(),
             Kind::Trash => match self.trash {
                 0 => t!("trash_empty").into(),
@@ -1464,6 +1460,7 @@ impl App {
             PopKind::Volume => Kind::Vol,
             PopKind::Bluetooth => Kind::Bluetooth,
             PopKind::Wifi => Kind::Net,
+            PopKind::Sessions => Kind::Session,
             _ => Kind::Prefs,
         };
         self.fold = None;
@@ -1556,7 +1553,7 @@ impl App {
                 let (rows, hot, icons, wide) = (&p.rows, p.hot.as_ref(), &self.icons, p.size.0);
                 self.gfx.paint(&p.face, p.size.0, p.size.1, s, |d| panel::draw(d, rows, wide, hot, icons))?;
             }
-            PopKind::Volume | PopKind::Bluetooth | PopKind::Wifi | PopKind::Prefs => {
+            PopKind::Volume | PopKind::Bluetooth | PopKind::Wifi | PopKind::Prefs | PopKind::Sessions => {
                 p.rows = rows;
                 p.size = (panel::W, panel::height(&p.rows));
                 let (rows, hot, icons) = (&p.rows, p.hot.as_ref(), &self.icons);
@@ -1956,6 +1953,7 @@ impl App {
             PopKind::Bluetooth => self.bluetooth_rows(),
             PopKind::Wifi => self.wifi_rows(),
             PopKind::Prefs => self.prefs_rows(),
+            PopKind::Sessions => self.session_rows(),
             _ => vec![],
         }
     }
@@ -2078,6 +2076,26 @@ impl App {
             wl::open(target);
         };
         match self.popup_hit(x, y) {
+            Some(Act::Session(id)) => {
+                self.close_popup();
+                if let Some(s) = self.claude.sessions.iter().find(|s| s.id == id) {
+                    self.open_session(s);
+                }
+            }
+            Some(Act::PinSession(id)) => {
+                let list = &mut self.cfg.pinned_sessions;
+                match list.iter().position(|p| *p == id) {
+                    Some(i) => drop(list.remove(i)),
+                    None => list.push(id),
+                }
+                self.cfg.save();
+                self.share_pins();
+                self.draw_popup()?;
+            }
+            Some(Act::NewSession) => {
+                self.close_popup();
+                claude::start();
+            }
             Some(Act::Mute) => self.set_volume(system::toggle_mute())?,
             Some(Act::Output(id)) => {
                 if !system::set_output(&id) {
@@ -2269,6 +2287,7 @@ impl App {
         c.hide_taskbar = self.cfg.hide_taskbar;
         if c != self.cfg {
             self.cfg = c;
+            self.share_pins();
             crate::idiomas::set(&self.cfg.language);
             self.icons.remove(system::SYSTEM_SOUNDS);
             let (m, dpi) = monitor();
@@ -2319,7 +2338,7 @@ impl App {
 
     fn click(&mut self, k: Kind) -> Result<bool> {
         let again = self.menu_at(&k);
-        if !matches!(k, Kind::Tray | Kind::Usage | Kind::Vol | Kind::Net | Kind::Bluetooth | Kind::Prefs) && self.pop.is_some() {
+        if !matches!(k, Kind::Session | Kind::Tray | Kind::Usage | Kind::Vol | Kind::Net | Kind::Bluetooth | Kind::Prefs) && self.pop.is_some() {
             self.close_popup();
         }
         // El botón que abrió un panel de Windows también lo cierra.
@@ -2368,11 +2387,12 @@ impl App {
                 wl::open(&format!("steam://rungameid/{id}"));
                 self.bounce(Kind::Game(id));
             }
-            Kind::Session => match self.claude.sessions.first().cloned() {
-                Some(s) => self.open_session(&s),
-                None => {
-                    let _ = std::process::Command::new("wt.exe").args(["claude"]).spawn();
+            Kind::Session => match self.live_session().cloned() {
+                Some(s) => {
+                    self.close_popup();
+                    self.open_session(&s);
                 }
+                None => self.toggle_popup(PopKind::Sessions)?,
             },
             Kind::Usage => self.toggle_popup(PopKind::Usage)?,
             Kind::Tray => self.toggle_popup(PopKind::Tray)?,
@@ -2423,8 +2443,18 @@ impl App {
     fn open_session(&self, s: &Session) {
         // Si ya está abierta, ir a su ventana en vez de abrirla dos veces.
         match s.pid.and_then(|p| wl::host_window(p, &self.wins)) {
-            Some(w) => wl::activate(w),
+            Some(w) => {
+                wl::activate(w);
+                wl::show_terminal_tab(s.title.clone());
+            }
             None => claude::resume(s),
+        }
+    }
+
+    /// Dice a quien lee las sesiones cuáles hay que listar siempre.
+    fn share_pins(&self) {
+        if let Ok(mut p) = claude::PINNED.lock() {
+            p.clone_from(&self.cfg.pinned_sessions);
         }
     }
 
@@ -2534,22 +2564,7 @@ impl App {
                 })
             }
             Kind::More => self.more_menu(),
-            Kind::Session => {
-                let list = self.claude.sessions.clone();
-                if list.is_empty() {
-                    return Ok(());
-                }
-                let rows = list.iter().enumerate().map(|(i, s)| {
-                    let detail = if s.pid.is_some() { t!("session_open").into() } else { claude::ago(s.modified) };
-                    Body::Item(Row { act: Some(Act::Pick(i as u32)), text: s.title.clone(), detail, ..Default::default() })
-                });
-                self.menu(k, rows.collect(), move |a, c| {
-                    if let Some(s) = list.get(c as usize) {
-                        a.open_session(s);
-                    }
-                    Ok(())
-                })
-            }
+            Kind::Session => self.toggle_popup(PopKind::Sessions),
             Kind::Game(id) => {
                 let rows = vec![row(1, t!("play")), row(2, t!("library")), row(3, &t!("open_app", "Steam")), Body::Line, remove()];
                 self.menu(k, rows, move |a, c| {
@@ -2683,6 +2698,29 @@ impl App {
         self.toggle_popup(PopKind::Prefs)?;
         self.fold = Some(fold);
         self.draw_popup()
+    }
+
+    /// La sesión de Claude abierta que se usó la última.
+    fn live_session(&self) -> Option<&Session> {
+        self.claude.sessions.iter().find(|s| s.pid.is_some())
+    }
+
+    fn session_rows(&self) -> Vec<Body> {
+        let mut list: Vec<&Session> = self.claude.sessions.iter().collect();
+        let pinned = |s: &Session| self.cfg.pinned_sessions.contains(&s.id);
+        list.sort_by_key(|s| !pinned(s));
+        let mut r = vec![Body::Title { text: t!("sessions").into(), value: String::new(), power: None }];
+        if list.is_empty() {
+            r.push(Body::Item(Row { text: t!("no_sessions").into(), ..Default::default() }));
+        }
+        r.extend(list.into_iter().map(|s| Body::Item(Row {
+            act: Some(Act::Session(s.id.clone())), text: s.title.clone(), current: s.pid.is_some(),
+            detail: if s.pid.is_some() { t!("session_open").into() } else { claude::ago(s.modified) },
+            pin: Some((Act::PinSession(s.id.clone()), pinned(s))), ..Default::default()
+        })));
+        r.push(Body::Line);
+        r.push(Body::Item(Row { act: Some(Act::NewSession), text: t!("new_session").into(), ..Default::default() }));
+        r
     }
 
     fn prefs_rows(&self) -> Vec<Body> {

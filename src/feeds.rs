@@ -383,6 +383,8 @@ pub fn demo() -> crate::Data {
         }
     }
     let say = invented;
+    // Con --sin-sesion se ve como cuando no hay ninguna de Claude abierta.
+    let open = !std::env::args().any(|a| a == "--sin-sesion");
     let message = |id, from: &str, text: &str| Message { id, from: from.into(), text: text.into(), at: now - 60 };
     crate::Data {
         wifi: crate::wifi::State {
@@ -415,14 +417,19 @@ pub fn demo() -> crate::Data {
         messages: vec![message(2, "Ana", say("¿Quedamos a las ocho?", "Dinner at eight?")), message(1, say("Equipo", "Team"), say("Luis: ¡ya está subido!", "Luis: it's live!"))],
         games: Steam::default().recent(),
         claude: Snapshot {
-            sessions: vec![Session {
-                id: "demo".into(),
-                title: say("Rediseñar la web", "Redesign the website").into(),
+            sessions: [
+                ("demo", say("Rediseñar la web", "Redesign the website"), 0),
+                ("demo2", say("Exportar informes a PDF", "Export reports to PDF"), 3 * 3600),
+                ("demo3", say("Corregir el inicio de sesión", "Fix the sign-in page"), 26 * 3600),
+                ("demo4", say("Plan de viaje a Lisboa", "Lisbon trip plan"), 9 * 86400),
+            ].into_iter().enumerate().map(|(i, (id, title, old))| Session {
+                id: id.into(),
+                title: title.into(),
                 cwd: "C:\\".into(),
-                modified: now,
-                pid: Some(std::process::id()),
-                busy: true,
-            }],
+                modified: now - old,
+                pid: (i == 0 && open).then(std::process::id),
+                busy: i == 0 && open,
+            }).collect(),
             today: Tokens { input: 4_000, output: 212_000, cache_write: 604_000, cache_read: 5_200_000 },
             week: Tokens { input: 13_000, output: 1_142_000, cache_write: 3_004_000, cache_read: 24_200_000 },
             five_hour: Some(Limit { percent: 37.0, resets_at: now + 7_800 }),

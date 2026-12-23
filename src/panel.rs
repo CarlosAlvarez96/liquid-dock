@@ -36,6 +36,9 @@ pub enum Act {
     WifiMore,
     WifiAllow,
     NetMore,
+    Session(String),
+    PinSession(String),
+    NewSession,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +72,8 @@ pub struct Item {
     /// Muestra de dos colores, para los temas.
     pub swatch: Option<([f32; 3], [f32; 3])>,
     pub locked: bool,
+    /// Alfiler a la derecha, y si está puesto.
+    pub pin: Option<(Act, bool)>,
 }
 
 impl Body {
@@ -108,6 +113,7 @@ pub fn hit(rows: &[Body], wide: f32, x: f32, y: f32) -> Option<Act> {
                 Body::Title { power: Some((a, _)), .. } if x > wide - 66.0 => Some(a.clone()),
                 Body::Slider { mute, .. } if x < 46.0 => Some(mute.clone()),
                 Body::Slider { volume, .. } if x > r.bar().0 - 10.0 => Some(volume.clone()),
+                Body::Item(Item { pin: Some((a, _)), .. }) if x > wide - 42.0 => Some(a.clone()),
                 Body::Item(i) => i.act.clone(),
                 Body::Fold { act, .. } | Body::Switch { act, .. } => Some(act.clone()),
                 _ => None,
@@ -163,7 +169,8 @@ pub fn draw(p: &Painter, rows: &[Body], wide: f32, hot: Option<&Act>, icons: &Ha
             }
             Body::Label(t) => p.text(t, 18.0, y, wide - 36.0, h, 11.0, false, Align::Left, DIM),
             Body::Item(i) => {
-                if i.act.as_ref().is_some_and(lit) {
+                let on_pin = i.pin.as_ref().is_some_and(|(a, _)| lit(a));
+                if on_pin || i.act.as_ref().is_some_and(lit) {
                     p.rounded(PAD, y + 1.0, wide - 2.0 * PAD, h - 2.0, 8.0, FAINT);
                 }
                 if i.current {
@@ -198,7 +205,14 @@ pub fn draw(p: &Painter, rows: &[Body], wide: f32, hot: Option<&Act>, icons: &Ha
                     p.glyph("\u{E72E}", right, y, 14.0, h, 11.0, DIM);
                     right -= 8.0;
                 }
-                let room = i.detail.chars().count() as f32 * 6.4;
+                if let Some((_, on)) = i.pin {
+                    right -= 14.0;
+                    let c = if on { BLUE } else if on_pin { WHITE } else { [1.0, 1.0, 1.0, 0.35] };
+                    p.glyph(if on { "\u{E841}" } else { "\u{E718}" }, right - 3.0, y, 20.0, h, 12.0, c);
+                    right -= 10.0;
+                }
+                // Con margen: en las palabras cortas el ancho medio se queda corto.
+                let room = if i.detail.is_empty() { 0.0 } else { i.detail.chars().count() as f32 * 6.4 + 8.0 };
                 let c = if i.failed { ROSE } else { DIM };
                 p.text(&i.detail, right - room, y, room, h, 11.0, false, Align::Right, c);
                 let c = if i.act.is_some() || i.current { WHITE } else { DIM };
@@ -249,6 +263,9 @@ mod tests {
         assert_eq!(hit(&rows, W, 100.0, 124.0), Some(Act::Bt(2)));
         assert_eq!(hit(&rows, W, 100.0, 156.0), None);
         assert_eq!(hit(&rows, W, 3.0, 100.0), None);
+        let pinned = [Body::Item(Item { act: Some(Act::Bt(1)), pin: Some((Act::Bt(2), true)), ..Default::default() })];
+        assert_eq!(hit(&pinned, W, 100.0, 20.0), Some(Act::Bt(1)));
+        assert_eq!(hit(&pinned, W, 285.0, 20.0), Some(Act::Bt(2)));
         assert_eq!(level(&rows, &Act::Volume, 172.0), Some(0.5));
         assert_eq!(level(&rows, &Act::Volume, -50.0), Some(0.0));
         assert_eq!(level(&[slider(Some(("".into(), "".into())))], &Act::Volume, 900.0), Some(1.0));

@@ -47,6 +47,12 @@ Claude Code usage, nearby Wi-Fi networks and preferences, all in the same glass.
 
 ![Claude Code usage, Wi-Fi and preferences panels](docs/panels.png)
 
+### Your Claude sessions, one click away
+
+With no session open, only the mascot is left. Click it to resume a saved one in a new terminal tab, or pin the ones you care about.
+
+<img src="docs/sessions.png" width="640" alt="Panel with the saved Claude Code sessions, one of them pinned">
+
 <sub>Recorded in demo mode: the session, song, messages, networks and devices are made up.</sub>
 
 ## Features
@@ -65,7 +71,7 @@ Claude Code usage, nearby Wi-Fi networks and preferences, all in the same glass.
 
 | | |
 |---|---|
-| 👾 **Claude Code** | Your latest session and its status, tokens for today and the last 7 days, and plan limits. |
+| 👾 **Claude Code** | Your open session and its status, a panel with the saved ones, tokens for today and the last 7 days, and plan limits. |
 | 🎵 **Spotify** | An icon that expands into cover art, progress and controls while music is playing. |
 | 💬 **WhatsApp** | A carousel of pending messages. The text only shows on hover. |
 | 🎮 **Steam** | Your last three games, one click away. |
@@ -121,7 +127,7 @@ Liquid Dock will not run on that machine; we do not recommend turning it off jus
 | Where | Click | Right click | Other |
 |---|---|---|---|
 | App | Open, focus or minimize | Windows, pin, close | Middle click: new window |
-| Claude session | Go to it or resume it | The last 8 | |
+| Claude session | Go to its terminal tab. With none open, only the mascot is left: click it for your saved sessions | Saved sessions | In the panel: click one to resume it in a new terminal tab, pin your favorites, or start a new one |
 | Claude usage | Breakdown | | |
 | Spotify | Open; pause and next | Controls, remove | |
 | YouTube | Open | Subscriptions, watch later, remove | |
@@ -166,6 +172,7 @@ If you uninstall Liquid Dock, remove that line too.
 | `start_icon` | `"azul"` (blue) | Also `"loseta"` (glass tile) or `"puntos"` (dots) |
 | `hidden` | `[]` | Widgets you have removed: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
 | `extras` | `[]` | Optional widgets you have turned on: `papelera` (recycle bin) |
+| `pinned_sessions` | `[]` | Claude sessions pinned to the top of the panel |
 | `order` | | Order of apps and widgets; saved when you drag them |
 | `pins` | | `.exe` paths or app identifiers |
 | `hide_taskbar` | `true` | Hide the Windows taskbar (requires restarting the dock) |

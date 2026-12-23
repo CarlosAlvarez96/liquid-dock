@@ -24,6 +24,8 @@ pub struct Config {
     pub hidden: Vec<String>,
     /// Widgets que vienen apagados y el usuario ha activado: "papelera".
     pub extras: Vec<String>,
+    /// Sesiones de Claude fijadas, por su identificador: salen las primeras y no caducan en la lista.
+    pub pinned_sessions: Vec<String>,
     /// Hasta la 0.2 se guardaban los visibles; solo se lee para convertirlo.
     #[serde(skip_serializing)]
     widgets: Option<Vec<String>>,
@@ -33,7 +35,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, theme: "original".into(), language: crate::idiomas::AUTO.into(), hide_taskbar: true, hidden: vec![], extras: vec![], widgets: None, order: vec![] }
+        Self { pins: vec![], size: 0.9, start_icon: "azul".into(), icon_size: 39.0, zoom: 1.55, tint: 0.22, theme: "original".into(), language: crate::idiomas::AUTO.into(), hide_taskbar: true, hidden: vec![], extras: vec![], pinned_sessions: vec![], widgets: None, order: vec![] }
     }
 }
 

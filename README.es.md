@@ -47,6 +47,12 @@ El consumo de Claude Code, las redes wifi cercanas y las preferencias, con el mi
 
 ![Paneles de consumo de Claude Code, wifi y preferencias](docs/es/panels.png)
 
+### Tus sesiones de Claude, a un clic
+
+Sin ninguna abierta queda solo la mascota. Púlsala para reanudar una guardada en una pestaña nueva de la terminal, o fija las que te importen.
+
+<img src="docs/es/sessions.png" width="640" alt="Panel con las sesiones guardadas de Claude Code, una de ellas fijada">
+
 <sub>Grabado en modo demostración: la sesión, la canción, los mensajes, las redes y los dispositivos son inventados.</sub>
 
 ## Qué hace
@@ -65,7 +71,7 @@ El consumo de Claude Code, las redes wifi cercanas y las preferencias, con el mi
 
 | | |
 |---|---|
-| 👾 **Claude Code** | Tu última sesión y su estado, tokens de hoy y de 7 días, y los límites del plan. |
+| 👾 **Claude Code** | Tu sesión abierta y su estado, un panel con las guardadas, tokens de hoy y de 7 días, y los límites del plan. |
 | 🎵 **Spotify** | Un icono que se despliega con portada, progreso y controles cuando hay música. |
 | 💬 **WhatsApp** | Carrusel de mensajes pendientes. El texto solo aparece al pasar el ratón. |
 | 🎮 **Steam** | Tus tres últimos juegos, a un clic. |
@@ -120,7 +126,7 @@ sin firmar. En ese equipo no podrás usar Liquid Dock; no recomendamos desactiva
 | Dónde | Clic | Clic derecho | Otros |
 |---|---|---|---|
 | App | Abrir, enfocar o minimizar | Ventanas, anclar, cerrar | Clic central: nueva ventana |
-| Sesión de Claude | Ir a ella o reanudarla | Las 8 últimas | |
+| Sesión de Claude | Ir a su pestaña de la terminal. Sin ninguna abierta queda solo la mascota: púlsala para ver las guardadas | Sesiones guardadas | En el panel: pulsa una para reanudarla en una pestaña nueva, fija las que quieras o empieza otra |
 | Consumo de Claude | Desglose | | |
 | Spotify | Abrir; pausa y siguiente | Controles, quitar | |
 | YouTube | Abrir | Suscripciones, ver más tarde, quitar | |
@@ -165,6 +171,7 @@ Si desinstalas Liquid Dock, quita también esa línea.
 | `start_icon` | `"azul"` | También `"loseta"` o `"puntos"` |
 | `hidden` | `[]` | Widgets que has quitado: `claude`, `spotify`, `youtube`, `whatsapp`, `steam` |
 | `extras` | `[]` | Widgets opcionales que has activado: `papelera` |
+| `pinned_sessions` | `[]` | Sesiones de Claude fijadas arriba en el panel |
 | `order` | | Orden de apps y widgets; se guarda al arrastrarlos |
 | `pins` | | Rutas de `.exe` o identificadores de app |
 | `hide_taskbar` | `true` | Ocultar la barra de Windows (requiere reiniciar el dock) |
