@@ -30,7 +30,7 @@ On the machine it is developed on, it uses about 70 MB of RAM and less than 1% o
 | **Spotify** | An icon that expands into cover art, progress and controls while music is playing. |
 | **WhatsApp** | A carousel of pending messages. The text only shows on hover. |
 | **Steam** | Your last three games, one click away. |
-| **Control center** | Tray icons, network, volume, battery, calendar and notifications. |
+| **Control center** | Tray icons, network, Bluetooth headphones and speakers, volume, battery, calendar and notifications. |
 | **Always fits** | When space runs out it folds the widgets, then shrinks slightly, then moves the least used apps to a **+N** menu. |
 | **Stays out of games** | Disappears whenever an app goes full screen. |
 
@@ -74,7 +74,9 @@ Liquid Dock will not run on that machine; we do not recommend turning it off jus
 | YouTube | Open | Subscriptions, watch later, remove | |
 | WhatsApp | Open | Remove | Wheel: switch message |
 | Game | Play | Library, open Steam, remove | |
-| Volume | Sound outputs | Mute, mixer, settings | Wheel: up or down. Middle click: mute |
+| Volume | Panel: master volume, sound output, per-app mixer | Mute, settings | Wheel: up or down. Middle click: mute |
+| Network | Wi-Fi panel: switch, nearby networks, connect to saved ones | Network settings | |
+| Bluetooth | Panel: switch, connect or disconnect headphones and speakers | Settings, remove | Middle click: connect or disconnect, if you have just one |
 | Battery | Power settings | Power settings | |
 | Gear | Preferences: size, Start icon, widgets, quit | Same | |
 | +N | Apps that do not fit | Same | |
@@ -115,6 +117,7 @@ If you uninstall Liquid Dock, remove that line too.
 
 - It asks for no accounts or passwords, and makes no network connections of its own.
 - **Claude Code:** reads session transcripts and status in `~/.claude`. It does not open your credentials.
+- **Wi-Fi:** only looks for networks while the panel is open. It never sees or stores passwords; new ones are typed into Windows.
 - **WhatsApp:** reads Windows notifications, in memory only. It never stores them.
 - **Steam:** reads its local files (installed games, recent sessions and cover art).
 - It does not inject code into other programs.
@@ -124,8 +127,9 @@ If you uninstall Liquid Dock, remove that line too.
 - The dock only appears on the main display; the Windows taskbar is hidden on all of them.
 - Muted WhatsApp chats do not generate notifications, so they do not show up.
 - It has not been tested with anti-cheat systems.
+- The Bluetooth icon only lists audio devices that are already paired. Mice, keyboards and gamepads connect by themselves.
 - The battery indicator only appears on devices with a battery.
-- It relies on some undocumented Windows behavior (the tray, dark menus) that an update could change.
+- It relies on some undocumented Windows behavior (the tray, choosing the sound output) that an update could change.
 
 ## Building
 
@@ -148,6 +152,9 @@ To try it without hiding the taskbar: `liquid-dock.exe --keep-taskbar`. To take 
 |---|---|
 | `main.rs` | Startup, windows, threads and watchdog |
 | `app.rs` | Content, layout, animation and interaction |
+| `bluetooth.rs` | Bluetooth audio devices: status, connect, disconnect |
+| `wifi.rs` | Nearby networks, connecting to saved ones |
+| `panel.rs` | The rows shared by the volume, Bluetooth and Wi-Fi panels |
 | `fit.rs` | What to fold, shrink or hide when not everything fits |
 | `gfx.rs`, `glass.rs` | Composition, glass and drawing |
 | `feeds.rs` | Spotify, WhatsApp and Steam |

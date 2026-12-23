@@ -379,6 +379,25 @@ pub fn demo() -> crate::Data {
     }
     let message = |id, from: &str, text: &str| Message { id, from: from.into(), text: text.into(), at: now - 60 };
     crate::Data {
+        wifi: crate::wifi::State {
+            present: true,
+            on: true,
+            networks: [("Mi red", 4, true, true, "Mi red"), ("Oficina", 3, true, false, "Oficina"), ("Vecinos 5G", 2, true, false, ""), ("Cafetería", 1, false, false, "")]
+                .map(|(name, bars, secure, connected, profile)| crate::wifi::Network {
+                    name: name.into(), bars, secure, connected, profile: profile.into(),
+                })
+                .to_vec(),
+            ..Default::default()
+        },
+        bluetooth: crate::bluetooth::State {
+            present: true,
+            on: true,
+            devices: vec![
+                crate::bluetooth::Device { address: 1, name: "Auriculares".into(), connected: true },
+                crate::bluetooth::Device { address: 2, name: "Altavoz del salón".into(), connected: false },
+            ],
+            ..Default::default()
+        },
         playing: Some(Track {
             title: "Luces de neón".into(),
             artist: "Los Inventados".into(),

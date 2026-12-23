@@ -311,10 +311,10 @@ pub fn close(hwnd: HWND) {
 }
 
 /// Busca la ventana que contiene un proceso de consola subiendo por sus procesos padre.
-pub fn host_window(mut pid: u32, wins: &[Win]) -> Option<HWND> {
+fn parents() -> std::collections::HashMap<u32, u32> {
     let mut parents = std::collections::HashMap::new();
     unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return parents };
         let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut ok = Process32FirstW(snap, &mut e).is_ok();
         while ok {
@@ -323,6 +323,25 @@ pub fn host_window(mut pid: u32, wins: &[Win]) -> Option<HWND> {
         }
         let _ = CloseHandle(snap);
     }
+    parents
+}
+
+/// App a la que pertenece un proceso que suena. WebView2 suena desde un proceso propio: cuenta la app que lo abrió.
+pub fn sound_key(mut pid: u32) -> Option<String> {
+    let mut up = None;
+    for _ in 0..6 {
+        let (aumid, exe) = process_identity(pid);
+        let key = aumid.or(exe)?;
+        if !key.to_lowercase().ends_with("\\msedgewebview2.exe") {
+            return Some(key);
+        }
+        pid = *up.get_or_insert_with(parents).get(&pid)?;
+    }
+    None
+}
+
+pub fn host_window(mut pid: u32, wins: &[Win]) -> Option<HWND> {
+    let parents = parents();
     for _ in 0..8 {
         if let Some(w) = wins.iter().find(|w| w.pid == pid) {
             // Si se lanzó desde el Explorador no hay terminal que enfocar.
@@ -334,6 +353,44 @@ pub fn host_window(mut pid: u32, wins: &[Win]) -> Option<HWND> {
 }
 
 /// Pulsa una combinación de teclas (p. ej. Win+N).
+/// Panel de Windows que está abierto. No salen al enumerar ventanas, pero al abrirse quedan en primer plano.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Panel {
+    Quick,
+    Notifications,
+    Start,
+}
+
+pub fn panel() -> Option<Panel> {
+    let w = unsafe { GetForegroundWindow() };
+    match class_name(w).as_str() {
+        "ControlCenterWindow" => Some(Panel::Quick),
+        "Windows.UI.Core.CoreWindow" => {
+            let exe = process_identity(window_pid(w)).1?.to_lowercase();
+            match exe.rsplit('\\').next()? {
+                "shellexperiencehost.exe" => Some(Panel::Notifications),
+                "startmenuexperiencehost.exe" | "searchhost.exe" => Some(Panel::Start),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Cierra el panel de Windows abierto y espera a que se vaya. Escape solo se envía si lo recibe el panel.
+pub fn close_panel() {
+    if panel().is_none() {
+        return;
+    }
+    chord(&[VK_ESCAPE]);
+    for _ in 0..30 {
+        if panel().is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 pub fn chord(keys: &[VIRTUAL_KEY]) {
     let key = |k: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,

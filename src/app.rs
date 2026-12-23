@@ -1,30 +1,31 @@
 //! Contenido del dock, disposición, animación e interacción.
 use crate::claude::{self, Limit, Session, Snapshot};
 use crate::config::Config;
-use crate::fit;
+use crate::panel::{self, Act, Body, Item as Row};
+use crate::{bluetooth, fit, wifi};
 use crate::feeds::{Command, Game, Installed, Message, Track, WHATSAPP};
 use crate::gfx::*;
 use crate::system::{self, Battery, Net, Volume};
 use crate::tray::{self, Click, TrayIcon};
-use crate::windows_list::{self as wl, h, Win};
+use crate::windows_list::{self as wl, h, Pixels, Win};
 use crate::{taskbar, Shared};
 use chrono::{Datelike, Local};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use windows::core::{Result, HSTRING, PCWSTR};
+use windows::core::Result;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::UI::Composition::{ContainerVisual, SpriteVisual};
+use windows::UI::Composition::{ContainerVisual, InsetClip, SpriteVisual};
 use windows_numerics::{Vector2, Vector3};
 
 const DOCK_H: f32 = 66.0;
 const MARGIN: f32 = 7.0;
 const PAD: f32 = 11.0;
 const GAP: f32 = 8.0;
-const STAGE_H: f32 = 520.0;
+const STAGE_H: f32 = 1000.0;
 const GAME_W: f32 = 33.0;
 const GAME_H: f32 = 49.0;
 const MEDIA_W: f32 = 226.0;
@@ -36,6 +37,8 @@ const TUBE: Rgba = [0.95, 0.16, 0.18, 1.0];
 
 #[derive(Clone, Copy, Debug)]
 pub enum Event {
+    /// Clic fuera del dock y de sus paneles.
+    Outside,
     Move(isize, i32, i32),
     Leave(isize),
     LeftDown(isize),
@@ -68,6 +71,7 @@ enum Kind {
     Usage,
     Tray,
     Net,
+    Bluetooth,
     Vol,
     Battery,
     Prefs,
@@ -113,7 +117,14 @@ struct Item {
 enum PopKind {
     Tray,
     Usage,
+    Volume,
+    Bluetooth,
+    Wifi,
+    Prefs,
+    Menu,
 }
+
+type Pick = Box<dyn FnOnce(&mut App, u32) -> Result<()>>;
 
 struct Popup {
     kind: PopKind,
@@ -121,7 +132,20 @@ struct Popup {
     face: SpriteVisual,
     size: (f32, f32),
     icons: Vec<TrayIcon>,
-    hot: Option<usize>,
+    anchor: Kind,
+    /// Último sitio del icono sobre el que se abrió.
+    at: (f32, f32),
+    _watch: Option<crate::ClickWatch>,
+    rows: Vec<Body>,
+    pick: Option<Pick>,
+    /// Lo que se ha bajado, si no cabe entero.
+    scroll: f32,
+    /// Barra que se está arrastrando.
+    sliding: Option<Act>,
+    hot: Option<Act>,
+    /// Alto visible mientras se despliega.
+    tall: f32,
+    clip: InsetClip,
     show: f32,
     closing: bool,
 }
@@ -160,6 +184,17 @@ pub struct App {
     active: isize,
     claude: Snapshot,
     net: Net,
+    /// Último panel de Windows visto abierto, y si lo estaba al pulsar el botón del ratón.
+    panel: Option<(wl::Panel, Instant)>,
+    panel_down: Option<wl::Panel>,
+    bt: bluetooth::State,
+    radio: std::sync::mpsc::Sender<bluetooth::Command>,
+    wifi: wifi::State,
+    wlan: std::sync::mpsc::Sender<wifi::Command>,
+    /// Apartado desplegado del panel abierto.
+    fold: Option<&'static str>,
+    /// Nombre e icono de las apps del mezclador.
+    icons: HashMap<String, (String, Option<Pixels>)>,
     vol: Volume,
     battery: Option<Battery>,
     installed: Installed,
@@ -175,7 +210,6 @@ pub struct App {
     animating: bool,
     hidden: bool,
     explorer: isize,
-    buttons_down: bool,
     /// Ventana que nos tapó, para seguir ocultos si el foco pasa a otro monitor.
     covering: isize,
     playing: Option<Track>,
@@ -243,6 +277,20 @@ fn invented_apps(n: usize) -> impl Iterator<Item = Win> {
     })
 }
 
+fn wifi_glyph(bars: u8) -> &'static str {
+    ["\u{E871}", "\u{E872}", "\u{E873}", "\u{E874}", "\u{E701}"][bars.min(4) as usize]
+}
+
+fn volume_glyph(v: &Volume) -> &'static str {
+    match v.level {
+        _ if v.muted || !v.present => "\u{E74F}",
+        l if l < 0.01 => "\u{E992}",
+        l if l < 0.34 => "\u{E993}",
+        l if l < 0.67 => "\u{E994}",
+        _ => "\u{E995}",
+    }
+}
+
 fn limit_color(p: f64) -> Rgba {
     match p {
         p if p >= 90.0 => RED,
@@ -281,17 +329,19 @@ fn panes(p: &Painter, big: f32, side: f32, gap: f32, radius: f32, c: [Rgba; 4]) 
     }
 }
 
-/// Marcas de `menu` para abrir y cerrar un submenú.
-const SUB: char = '\u{2}';
-const END: &str = "\u{3}";
-const OFF: char = '\u{4}';
-const WIDGETS: [(&str, &str); 5] =
-    [("claude", "Claude Code"), ("spotify", "Spotify"), ("youtube", "YouTube"), ("whatsapp", "WhatsApp"), ("steam", "Steam")];
+const SIZE: &str = "Tamaño";
+const START_ICON: &str = "Icono de Inicio";
+const WIDGET_LIST: &str = "Widgets";
+const MIXER: &str = "Mezclador";
+const WIDGETS: [(&str, &str); 6] = [
+    ("claude", "Claude Code"), ("spotify", "Spotify"), ("youtube", "YouTube"), ("whatsapp", "WhatsApp"), ("steam", "Steam"),
+    ("bluetooth", "Bluetooth"),
+];
 const SIZES: [u32; 6] = [60, 70, 80, 90, 100, 120];
 const START_ICONS: [(&str, &str); 3] = [("azul", "Azul"), ("loseta", "Loseta de cristal"), ("puntos", "Puntos")];
 
 impl App {
-    pub fn new(cfg: Config, shared: Shared, commands: std::sync::mpsc::Sender<Command>, stage: HWND, input: HWND, pop_input: HWND) -> Result<Self> {
+    pub fn new(cfg: Config, shared: Shared, commands: std::sync::mpsc::Sender<Command>, radio: std::sync::mpsc::Sender<bluetooth::Command>, wlan: std::sync::mpsc::Sender<wifi::Command>, stage: HWND, input: HWND, pop_input: HWND) -> Result<Self> {
         let (mon, dpi) = monitor();
         let scale = dpi * cfg.size;
         let gfx = Gfx::new(stage)?;
@@ -322,6 +372,14 @@ impl App {
             active: 0,
             claude: Snapshot::default(),
             net: Net::None,
+            panel: None,
+            panel_down: None,
+            bt: Default::default(),
+            radio,
+            wifi: Default::default(),
+            wlan,
+            fold: None,
+            icons: HashMap::new(),
             vol: system::volume(),
             mouse: None,
             mx: 0.0,
@@ -335,7 +393,6 @@ impl App {
             animating: true,
             hidden: false,
             explorer: taskbar::real_tray().map_or(0, |t| t.0 as isize),
-            buttons_down: false,
             covering: 0,
             playing: None,
             messages: vec![],
@@ -437,6 +494,11 @@ impl App {
         v.push((Kind::Sep, 1.0, String::new()));
         v.push((Kind::Tray, 28.0, format!("{}", self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Tray && !p.closing))));
         v.push((Kind::Net, 30.0, format!("{:?}", self.net)));
+        if self.shown("bluetooth") {
+            // Mientras conecta, la firma cambia en cada tic para animar los puntos.
+            let phase = self.bt.busy.map(|_| Local::now().timestamp_millis() / 250 % 3);
+            v.push((Kind::Bluetooth, 30.0, format!("{:?}|{phase:?}", self.bt)));
+        }
         v.push((Kind::Vol, 30.0, format!("{:?}", self.vol)));
         if let Some(b) = self.battery {
             v.push((Kind::Battery, 30.0, format!("{b:?}")));
@@ -695,6 +757,7 @@ impl App {
             "spotify" => self.installed.spotify,
             "whatsapp" => self.installed.whatsapp,
             "steam" => self.installed.steam,
+            "bluetooth" => self.bt.present,
             _ => true,
         }
     }
@@ -972,7 +1035,7 @@ impl App {
                 let (g, ghost) = match &self.net {
                     Net::None => ("\u{F384}", false),
                     Net::Wired(_) => ("\u{E839}", false),
-                    Net::Wifi(_, b) => (["\u{E871}", "\u{E872}", "\u{E873}", "\u{E874}", "\u{E701}"][(*b).min(4) as usize], true),
+                    Net::Wifi(_, b) => (wifi_glyph(*b), true),
                 };
                 self.gfx.paint(&it.face, w, hh, s, |p| {
                     if ghost {
@@ -981,16 +1044,32 @@ impl App {
                     p.glyph(g, 0.0, 0.0, w, hh, 18.0, WHITE)
                 })
             }
+            Kind::Bluetooth => {
+                let b = &self.bt;
+                let on = b.devices.iter().any(|d| d.connected);
+                let c = match b.failed {
+                    Some(_) => RED,
+                    _ if on || b.busy.is_some() => WHITE,
+                    _ if b.on => [1.0, 1.0, 1.0, 0.6],
+                    _ => [1.0, 1.0, 1.0, 0.25],
+                };
+                let phase = b.busy.map(|_| Local::now().timestamp_millis() / 250 % 3);
+                self.gfx.paint(&it.face, w, hh, s, |p| {
+                    p.glyph("\u{E702}", 0.0, 0.0, w, hh, 18.0, c);
+                    let y = hh / 2.0 + 14.0;
+                    if let Some(n) = phase {
+                        for i in 0..3 {
+                            let a = if i == n { 1.0 } else { 0.35 };
+                            p.rounded(w / 2.0 - 7.5 + 6.0 * i as f32, y, 3.0, 3.0, 1.5, [BLUE[0], BLUE[1], BLUE[2], a]);
+                        }
+                    } else if on {
+                        p.rounded(w / 2.0 - 4.0, y, 8.0, 3.0, 1.5, BLUE);
+                    }
+                })
+            }
             Kind::Vol => {
                 let v = self.vol;
-                let g = match v.level {
-                    _ if v.muted || !v.present => "\u{E74F}",
-                    l if l < 0.01 => "\u{E992}",
-                    l if l < 0.34 => "\u{E993}",
-                    l if l < 0.67 => "\u{E994}",
-                    _ => "\u{E995}",
-                };
-                self.gfx.paint(&it.face, w, hh, s, |p| p.glyph(g, 0.0, 0.0, w, hh, 18.0, WHITE))
+                self.gfx.paint(&it.face, w, hh, s, |p| p.glyph(volume_glyph(&v), 0.0, 0.0, w, hh, 18.0, WHITE))
             }
             Kind::Battery => {
                 let Some(b) = self.battery else { return Ok(()) };
@@ -1282,6 +1361,7 @@ impl App {
                 Net::Wired(n) => format!("Cable: {n}"),
                 Net::Wifi(n, _) => format!("Wi-Fi: {n}"),
             },
+            Kind::Bluetooth => self.bluetooth_tip(),
             Kind::Vol if !self.vol.present => "Sin salida de audio".into(),
             Kind::Vol if self.vol.muted => "Silenciado".into(),
             Kind::Vol => format!("Volumen: {:.0} %", self.vol.level * 100.0),
@@ -1330,12 +1410,31 @@ impl App {
             self.close_popup();
             return Ok(());
         }
+        let anchor = match kind {
+            PopKind::Tray => Kind::Tray,
+            PopKind::Usage => Kind::Usage,
+            PopKind::Volume => Kind::Vol,
+            PopKind::Bluetooth => Kind::Bluetooth,
+            PopKind::Wifi => Kind::Net,
+            _ => Kind::Prefs,
+        };
+        self.fold = None;
+        self.open_popup(kind, anchor, vec![], None)
+    }
+
+    fn open_popup(&mut self, kind: PopKind, anchor: Kind, rows: Vec<Body>, pick: Option<Pick>) -> Result<()> {
+        wl::close_panel();
         self.drop_popup();
         let glass = Glass::new(&self.gfx, &self.gfx.root, 18.0 * self.panel_scale(), self.panel_scale(), (self.cfg.tint + 0.25).min(1.0))?;
         glass.visual.SetOpacity(0.0)?;
         let face = self.gfx.sprite(&glass.visual)?;
+        let clip = self.gfx.compositor.CreateInsetClip()?;
+        face.SetClip(&clip)?;
+        if kind == PopKind::Wifi {
+            let _ = self.wlan.send(wifi::Command::Watch(true));
+        }
         self.pop = Some(Popup {
-            kind, glass, face, size: (0.0, 0.0), icons: vec![], hot: None, show: 0.0, closing: false,
+            kind, glass, face, anchor, at: (0.0, 0.0), _watch: crate::ClickWatch::start(), pick, scroll: 0.0, size: (0.0, 0.0), icons: vec![], rows, sliding: None, tall: 0.0, clip, hot: None, show: 0.0, closing: false,
         });
         self.draw_popup()?;
         self.sync_items()
@@ -1343,6 +1442,9 @@ impl App {
 
     fn close_popup(&mut self) {
         if let Some(p) = &mut self.pop {
+            if p.kind == PopKind::Wifi && !p.closing {
+                let _ = self.wlan.send(wifi::Command::Watch(false));
+            }
             p.closing = true;
             unsafe {
                 let _ = ShowWindow(self.pop_input, SW_HIDE);
@@ -1354,6 +1456,9 @@ impl App {
 
     fn drop_popup(&mut self) {
         if let Some(p) = self.pop.take() {
+            if p.kind == PopKind::Wifi && !p.closing {
+                let _ = self.wlan.send(wifi::Command::Watch(false));
+            }
             let _ = self.gfx.root.Children().and_then(|c| c.Remove(&p.glass.visual));
             unsafe {
                 let _ = ShowWindow(self.pop_input, SW_HIDE);
@@ -1363,22 +1468,25 @@ impl App {
 
     fn draw_popup(&mut self) -> Result<()> {
         let s = self.panel_scale();
+        let Some(kind) = self.pop.as_ref().map(|p| p.kind) else { return Ok(()) };
+        let rows = self.rows(kind);
+        let room = self.room_above();
         let Some(p) = &mut self.pop else { return Ok(()) };
-        match p.kind {
+        match kind {
             PopKind::Tray => {
                 p.icons = tray::icons();
                 let n = p.icons.len();
                 let cols = n.clamp(1, 6);
                 let rows = n.div_ceil(6).max(1);
                 p.size = if n == 0 { (210.0, 56.0) } else { (cols as f32 * 42.0 + 16.0, rows as f32 * 42.0 + 16.0) };
-                let (icons, hot, size) = (&p.icons, p.hot, p.size);
+                let (icons, hot, size) = (&p.icons, &p.hot, p.size);
                 self.gfx.paint(&p.face, size.0, size.1, s, |d| {
                     if icons.is_empty() {
                         d.text("No hay iconos ocultos", 0.0, 0.0, size.0, size.1, 12.5, false, Align::Center, DIM);
                     }
                     for (i, t) in icons.iter().enumerate() {
                         let (x, y) = (8.0 + (i % 6) as f32 * 42.0, 8.0 + (i / 6) as f32 * 42.0);
-                        if hot == Some(i) {
+                        if *hot == Some(Act::Tray(i)) {
                             d.rounded(x + 1.0, y + 1.0, 40.0, 40.0, 10.0, FAINT);
                         }
                         if let Some(px) = &t.pixels {
@@ -1386,6 +1494,25 @@ impl App {
                         }
                     }
                 })?;
+            }
+            PopKind::Menu => {
+                // Ancho según el texto más largo.
+                let wide = p.rows.iter().map(|r| match r {
+                    Body::Item(i) => {
+                        let extra = if i.icon.is_some() { 28.0 } else { 0.0 } + if i.detail.is_empty() { 0.0 } else { 74.0 };
+                        self.gfx.text_width(&i.text, 12.5, i.current) + 52.0 + extra
+                    }
+                    _ => 0.0,
+                });
+                p.size = (wide.fold(170.0, f32::max).min(panel::W).ceil(), panel::height(&p.rows));
+                let (rows, hot, icons, wide) = (&p.rows, p.hot.as_ref(), &self.icons, p.size.0);
+                self.gfx.paint(&p.face, p.size.0, p.size.1, s, |d| panel::draw(d, rows, wide, hot, icons))?;
+            }
+            PopKind::Volume | PopKind::Bluetooth | PopKind::Wifi | PopKind::Prefs => {
+                p.rows = rows;
+                p.size = (panel::W, panel::height(&p.rows));
+                let (rows, hot, icons) = (&p.rows, p.hot.as_ref(), &self.icons);
+                self.gfx.paint(&p.face, p.size.0, p.size.1, s, |d| panel::draw(d, rows, panel::W, hot, icons))?;
             }
             PopKind::Usage => {
                 p.size = (330.0, 268.0);
@@ -1424,23 +1551,48 @@ impl App {
                 })?;
             }
         }
+        p.scroll = p.scroll.clamp(0.0, (p.size.1 - room).max(0.0));
         self.wake();
         Ok(())
     }
 
+    /// Alto disponible sobre el dock, en las unidades de los paneles.
+    fn room_above(&self) -> f32 {
+        let hidden = (STAGE_H * self.base - (self.mon.bottom - self.mon.top) as f32).max(0.0);
+        (self.dock_rect.1 - hidden) / self.panel_scale() - 24.0
+    }
+
     fn step_popup(&mut self, dt: f32) -> Result<bool> {
-        let s = self.panel_scale();
+        let (s, room) = (self.panel_scale(), self.room_above());
         let Some(p) = &mut self.pop else { return Ok(false) };
         let busy = approach(&mut p.show, if p.closing { 0.0 } else { 1.0 }, dt, 20.0);
         if p.closing && !busy {
             self.drop_popup();
             return Ok(true);
         }
-        let anchor = if p.kind == PopKind::Tray { Kind::Tray } else { Kind::Usage };
-        let r = self.items.iter().find(|i| i.kind == anchor).map_or((0.0, 0.0, 0.0, 0.0), |i| i.rect);
-        let (w, hh) = ((p.size.0 * s).ceil(), (p.size.1 * s).ceil());
+        if let Some(i) = self.items.iter().find(|i| i.kind == p.anchor) {
+            p.at = (i.rect.0, i.rect.2);
+        }
+        let r = p.at;
+        let goal = p.size.1.min(room);
+        // Al abrirse sale entero; después, los cambios de alto se animan.
+        let growing = if p.tall == 0.0 || p.closing {
+            p.tall = if p.tall == 0.0 { goal } else { p.tall };
+            false
+        } else {
+            let mut left = p.tall - goal;
+            let moving = approach(&mut left, 0.0, dt, 22.0) && left.abs() > 0.3;
+            p.tall = goal + if moving { left } else { 0.0 };
+            moving
+        };
+        let busy = busy || growing;
+        let top = (p.scroll * s).round();
+        p.clip.SetTopInset(top)?;
+        p.clip.SetBottomInset(((p.size.1 - p.tall) * s - top).max(0.0))?;
+        p.face.SetOffset(Vector3 { X: 0.0, Y: -top, Z: 0.0 })?;
+        let (w, hh) = ((p.size.0 * s).ceil(), (p.tall * s).ceil());
         let full = (self.mon.right - self.mon.left) as f32;
-        let x = (r.0 + (r.2 - w) / 2.0).clamp(8.0, full - w - 8.0).round();
+        let x = (r.0 + (r.1 - w) / 2.0).clamp(8.0, full - w - 8.0).round();
         let y = (self.dock_rect.1 - 10.0 * s - hh + (1.0 - p.show) * 12.0 * s).round();
         p.glass.place(x, y, w, hh)?;
         p.glass.visual.SetOpacity(p.show)?;
@@ -1456,15 +1608,20 @@ impl App {
         Ok(busy)
     }
 
-    fn popup_hit(&self, x: i32, y: i32) -> Option<usize> {
-        let p = self.pop.as_ref().filter(|p| p.kind == PopKind::Tray)?;
+    fn popup_hit(&self, x: i32, y: i32) -> Option<Act> {
+        let p = self.pop.as_ref()?;
         let s = self.panel_scale();
+        match p.kind {
+            PopKind::Tray => {}
+            PopKind::Usage => return None,
+            _ => return panel::hit(&p.rows, p.size.0, x as f32 / s, y as f32 / s + p.scroll),
+        }
         let (x, y) = (x as f32 / s - 8.0, y as f32 / s - 8.0);
         if x < 0.0 || y < 0.0 || x >= 252.0 {
             return None;
         }
         let i = (y / 42.0) as usize * 6 + (x / 42.0) as usize;
-        (i < p.icons.len()).then_some(i)
+        (i < p.icons.len()).then_some(Act::Tray(i))
     }
 
     // ---------------------------------------------------------------- eventos
@@ -1478,6 +1635,7 @@ impl App {
                 self.drag_move()?;
                 self.wake();
             }
+            Event::Move(_, x, _) if self.sliding() => self.slide(x)?,
             Event::Move(_, x, y) => {
                 let hit = self.popup_hit(x, y);
                 if let Some(p) = &mut self.pop {
@@ -1493,6 +1651,7 @@ impl App {
                 self.pressed = None;
                 self.wake();
             }
+            Event::Leave(_) if self.sliding() => {}
             Event::Leave(_) => {
                 if let Some(p) = &mut self.pop {
                     if p.hot.take().is_some() {
@@ -1500,13 +1659,31 @@ impl App {
                     }
                 }
             }
-            Event::LeftDown(w) if w == input => {
+            Event::LeftDown(w) if w != input => {
+                if let Some(p) = self.pop.as_mut().filter(|p| matches!(p.hot, Some(Act::Volume | Act::AppVolume(_)))) {
+                    p.sliding = p.hot.clone();
+                    let mut pt = POINT::default();
+                    let mut r = RECT::default();
+                    unsafe {
+                        let _ = GetCursorPos(&mut pt);
+                        let _ = GetWindowRect(self.pop_input, &mut r);
+                    }
+                    self.slide(pt.x - r.left)?;
+                }
+            }
+            Event::LeftDown(_) => {
+                // Al pulsar fuera de su panel, Windows lo cierra: hay que saber si estaba abierto justo antes.
+                self.see_panel();
+                self.panel_down = self.panel.filter(|p| p.1.elapsed() < Duration::from_millis(450)).map(|p| p.0);
                 self.track_mouse();
                 self.pressed = self.hovered().map(|i| self.items[i].kind.clone());
                 self.press_x = self.mouse.map_or(0.0, |m| m.0);
             }
             Event::LeftUp(w, ..) if w == input && self.drag.is_some() => self.drop_drag(),
             Event::CaptureLost => {
+                if let Some(p) = &mut self.pop {
+                    p.sliding = None;
+                }
                 if self.drag.is_some() {
                     self.drop_drag();
                 }
@@ -1518,18 +1695,23 @@ impl App {
                     return self.click(k.unwrap());
                 }
             }
+            Event::LeftUp(_, x, y) if self.pop.as_ref().is_some_and(|p| p.kind != PopKind::Tray) => return self.panel_click(x, y),
             Event::LeftUp(_, x, y) => self.tray_click(x, y, Click::Left),
             Event::Double(w, x, y) if w != input => self.tray_click(x, y, Click::Double),
             Event::RightUp(w, x, y) if w != input => self.tray_click(x, y, Click::Right),
             Event::RightUp(..) => {
                 let k = self.hovered().map(|i| self.items[i].kind.clone());
-                return self.context_menu(k);
+                self.context_menu(k)?;
             }
             Event::MiddleUp(w) if w == input => match self.hovered().map(|i| self.items[i].kind.clone()) {
                 Some(Kind::App(k)) => self.start_app(&k),
+                // Con un solo aparato no hay que abrir el panel.
+                Some(Kind::Bluetooth) => match self.bt.devices.as_slice() {
+                    [d] if self.bt.on => self.connect(d.address, !d.connected),
+                    _ => self.toggle_popup(PopKind::Bluetooth)?,
+                },
                 Some(Kind::Vol) => {
-                    self.vol = system::toggle_mute();
-                    self.sync_items()?;
+                    self.set_volume(system::toggle_mute())?;
                 }
                 _ => {}
             },
@@ -1540,23 +1722,36 @@ impl App {
                     self.wake();
                 }
                 if k == Some(Kind::Vol) {
-                    self.vol = system::change_volume(d as f32 / 120.0 * 0.02);
-                    self.sync_items()?;
+                    self.set_volume(system::change_volume(d as f32 / 120.0 * 0.02))?;
                 }
             }
+            Event::Wheel(_, d) => {
+                let room = self.room_above();
+                match &mut self.pop {
+                    Some(p) if p.size.1 > room => {
+                        p.scroll = (p.scroll - d as f32 / 120.0 * 48.0).clamp(0.0, p.size.1 - room);
+                        self.wake();
+                    }
+                    Some(p) if p.kind == PopKind::Volume => {
+                        self.set_volume(system::change_volume(d as f32 / 120.0 * 0.02))?;
+                    }
+                    _ => {}
+                }
+            }
+            Event::Outside => self.close_popup(),
             Event::Tick => self.tick()?,
             Event::WindowsChanged => self.refresh_windows()?,
             Event::WorkerData => {
                 let d = self.shared.lock().unwrap().clone();
                 (self.claude, self.net, self.vol) = (d.claude, d.net, d.vol);
-                (self.playing, self.games) = (d.playing, d.games);
-                (self.battery, self.installed) = (d.battery, d.installed);
+                (self.playing, self.games, self.bt) = (d.playing, d.games, d.bluetooth);
+                (self.battery, self.installed, self.wifi) = (d.battery, d.installed, d.wifi);
                 if d.messages != self.messages {
                     self.messages = d.messages;
                     (self.slide, self.slide_to, self.slide_at) = (0.0, 0.0, Instant::now());
                 }
                 self.sync_items()?;
-                if self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Usage && !p.closing) {
+                if self.pop.as_ref().is_some_and(|p| p.kind != PopKind::Tray && !p.closing && p.sliding.is_none()) {
                     self.draw_popup()?;
                 }
             }
@@ -1664,6 +1859,254 @@ impl App {
     }
 
     /// Con el botón pulsado se ignora la salida del ratón; al soltar hay que comprobarla.
+    fn sliding(&self) -> bool {
+        self.pop.as_ref().is_some_and(|p| p.sliding.is_some())
+    }
+
+    /// Muestra un cambio de volumen hecho aquí, sin esperar a la próxima lectura.
+    fn set_volume(&mut self, v: Volume) -> Result<()> {
+        self.vol = v;
+        self.shared.lock().unwrap().vol = v;
+        self.sync_items()?;
+        if self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Volume && !p.closing) {
+            self.draw_popup()?;
+        }
+        Ok(())
+    }
+
+    fn slide(&mut self, x: i32) -> Result<()> {
+        let x = x as f32 / self.panel_scale();
+        let Some((a, level)) = self.pop.as_ref().and_then(|p| {
+            let a = p.sliding.clone()?;
+            Some((a.clone(), panel::level(&p.rows, &a, x)?))
+        }) else {
+            return Ok(());
+        };
+        match a {
+            Act::AppVolume(k) => {
+                system::set_app(&k, Some(level), false);
+                self.draw_popup()
+            }
+            _ => self.set_volume(system::set_volume(level)),
+        }
+    }
+
+    /// Contenido de un panel; vacío en los que se dibujan aparte.
+    fn rows(&mut self, kind: PopKind) -> Vec<Body> {
+        match kind {
+            PopKind::Volume => self.volume_rows(),
+            PopKind::Bluetooth => self.bluetooth_rows(),
+            PopKind::Wifi => self.wifi_rows(),
+            PopKind::Prefs => self.prefs_rows(),
+            _ => vec![],
+        }
+    }
+
+    fn volume_rows(&mut self) -> Vec<Body> {
+        let v = self.vol;
+        let value = match v {
+            _ if !v.present => "sin salida".into(),
+            _ if v.muted => "silenciado".into(),
+            _ => format!("{:.0} %", v.level * 100.0),
+        };
+        let mut r = vec![
+            Body::Title { text: "Volumen".into(), value, power: None },
+            Body::Slider {
+                app: None, glyph: volume_glyph(&v), mute: Act::Mute, volume: Act::Volume,
+                level: if v.present { v.level } else { 0.0 }, muted: v.muted,
+            },
+            Body::Line,
+            Body::Label("Salida de sonido".into()),
+        ];
+        r.extend(system::outputs().into_iter().map(|o| {
+            Body::Item(Row { act: Some(Act::Output(o.id)), text: o.name, current: o.current, ..Default::default() })
+        }));
+        r.push(Body::Line);
+        r.push(Body::Fold { act: Act::Fold(MIXER), text: MIXER.into(), value: String::new(), open: self.fold == Some(MIXER) });
+        if self.fold != Some(MIXER) {
+            return r;
+        }
+        let mut apps = system::apps();
+        for a in &apps {
+            self.know_app(&a.key);
+        }
+        let name = |k: &str| self.icons.get(k).map_or(String::new(), |i| i.0.clone());
+        apps.sort_by_key(|a| (a.key == system::SYSTEM_SOUNDS, name(&a.key).to_lowercase()));
+        r.extend(apps.into_iter().map(|a| Body::Slider {
+            app: Some((a.key.clone(), name(&a.key))),
+            glyph: if a.muted { "\u{E74F}" } else { "\u{E767}" },
+            mute: Act::AppMute(a.key.clone()),
+            volume: Act::AppVolume(a.key),
+            level: a.level,
+            muted: a.muted,
+        }));
+        r
+    }
+
+    fn bluetooth_rows(&self) -> Vec<Body> {
+        let b = &self.bt;
+        let mut r = vec![Body::Title { text: "Bluetooth".into(), value: String::new(), power: Some((Act::BtPower, b.on)) }];
+        for d in &b.devices {
+            let detail = match b.busy {
+                Some((a, on)) if a == d.address => if on { "Conectando…" } else { "Desconectando…" },
+                _ if b.failed == Some(d.address) => "No responde",
+                _ if d.connected => "Conectado",
+                _ => "",
+            };
+            r.push(Body::Item(Row {
+                act: Some(Act::Bt(d.address)), text: d.name.clone(), detail: detail.into(), current: d.connected,
+                failed: b.failed == Some(d.address), glyph: "\u{E7F6}", ..Default::default()
+            }));
+        }
+        if b.devices.is_empty() {
+            let t = if b.on { "No hay auriculares ni altavoces" } else { "Apagado" };
+            r.push(Body::Item(Row { text: t.into(), ..Default::default() }));
+        }
+        r.push(Body::Line);
+        r.push(Body::Item(Row { act: Some(Act::BtMore), text: "Añadir dispositivo".into(), ..Default::default() }));
+        r
+    }
+
+    fn wifi_rows(&self) -> Vec<Body> {
+        let w = &self.wifi;
+        let note = |t: &str| Body::Item(Row { text: t.into(), ..Default::default() });
+        let link = |a, t: &str| Body::Item(Row { act: Some(a), text: t.into(), ..Default::default() });
+        let mut r = vec![match w.present {
+            true => Body::Title { text: "Wi-Fi".into(), value: String::new(), power: Some((Act::WifiPower, w.on)) },
+            false => Body::Title { text: "Red".into(), value: String::new(), power: None },
+        }];
+        if let Net::Wired(n) = &self.net {
+            r.push(Body::Item(Row {
+                text: n.clone(), detail: "Por cable".into(), current: true, glyph: "\u{E839}", ..Default::default()
+            }));
+        }
+        for n in w.networks.iter().take(7) {
+            let failed = w.failed.as_ref() == Some(&n.name);
+            let detail = match () {
+                _ if w.busy.as_ref() == Some(&n.name) => "Conectando…",
+                _ if failed => "No conecta",
+                _ if !n.connected && !n.profile.is_empty() => "Guardada",
+                _ => "",
+            };
+            r.push(Body::Item(Row {
+                act: (!n.connected).then(|| Act::Wifi(n.name.clone())), text: n.name.clone(), detail: detail.into(),
+                current: n.connected, failed, glyph: wifi_glyph(n.bars), ghost: "\u{E701}", locked: n.secure, ..Default::default()
+            }));
+        }
+        match () {
+            _ if !w.present => r.extend((self.net == Net::None).then(|| note("Sin conexión"))),
+            _ if !w.on => r.push(note("Apagado")),
+            _ if w.denied => {
+                r.push(note("Windows pide permiso de ubicación"));
+                r.push(link(Act::WifiAllow, "Dar permiso"));
+            }
+            _ if w.networks.is_empty() => r.push(note("Buscando redes…")),
+            _ => {}
+        }
+        r.push(Body::Line);
+        r.push(if w.present && w.on { link(Act::WifiMore, "Más redes") } else { link(Act::NetMore, "Configuración de red") });
+        r
+    }
+
+    fn panel_click(&mut self, x: i32, y: i32) -> Result<bool> {
+        if self.sliding() {
+            if let Some(p) = &mut self.pop {
+                p.sliding = None;
+            }
+            return Ok(true);
+        }
+        let leave = |a: &mut Self, target: &str| {
+            a.close_popup();
+            wl::open(target);
+        };
+        match self.popup_hit(x, y) {
+            Some(Act::Mute) => self.set_volume(system::toggle_mute())?,
+            Some(Act::Output(id)) => {
+                if !system::set_output(&id) {
+                    leave(self, "ms-settings:sound");
+                }
+                self.set_volume(system::volume())?;
+            }
+            Some(Act::Fold(f)) => {
+                self.fold = if self.fold == Some(f) { None } else { Some(f) };
+                self.draw_popup()?;
+            }
+            Some(Act::Pick(c)) => {
+                let pick = self.pop.as_mut().and_then(|p| p.pick.take());
+                self.close_popup();
+                if let Some(f) = pick {
+                    f(self, c)?;
+                }
+            }
+            Some(Act::Size(s)) => {
+                self.cfg.size = s as f32 / 100.0;
+                self.cfg.save();
+                let (m, dpi) = monitor();
+                self.relayout(m, dpi * self.cfg.size)?;
+                self.toggle_popup(PopKind::Prefs)?;
+                self.fold = Some(SIZE);
+                self.draw_popup()?;
+            }
+            Some(Act::StartIcon(i)) => {
+                self.cfg.start_icon = i.into();
+                self.cfg.save();
+                self.sync_items()?;
+                self.draw_popup()?;
+            }
+            Some(Act::Widget(w)) => {
+                self.toggle_widget(w)?;
+                self.draw_popup()?;
+            }
+            Some(Act::Autostart) => {
+                crate::set_autostart(!crate::autostart());
+                self.draw_popup()?;
+            }
+            Some(Act::EditConfig) => {
+                self.close_popup();
+                self.cfg.save();
+                let _ = std::process::Command::new("notepad.exe").arg(crate::config::data_dir().join("config.json")).spawn();
+            }
+            Some(Act::Quit) => return Ok(false),
+            Some(Act::AppMute(k)) => {
+                if let Some(a) = system::apps().into_iter().find(|a| a.key == k) {
+                    system::set_app(&k, None, !a.muted);
+                }
+                self.draw_popup()?;
+            }
+            Some(Act::BtPower) => drop(self.radio.send(bluetooth::Command::Power(!self.bt.on))),
+            Some(Act::Bt(a)) => {
+                let on = self.bt.devices.iter().any(|d| d.address == a && d.connected);
+                self.connect(a, !on);
+            }
+            Some(Act::BtMore) => leave(self, "ms-settings:bluetooth"),
+            Some(Act::WifiPower) => drop(self.wlan.send(wifi::Command::Power(!self.wifi.on))),
+            Some(Act::Wifi(name)) => {
+                let saved = self.wifi.networks.iter().any(|n| n.name == name && !n.profile.is_empty());
+                if saved && self.wifi.busy.is_none() {
+                    let _ = self.wlan.send(wifi::Command::Connect(name));
+                } else if !saved {
+                    // La contraseña se escribe en Windows.
+                    leave(self, "ms-availablenetworks:");
+                }
+            }
+            Some(Act::WifiMore) => leave(self, "ms-availablenetworks:"),
+            Some(Act::WifiAllow) => leave(self, "ms-settings:privacy-location"),
+            Some(Act::NetMore) => leave(self, "ms-settings:network"),
+            _ => {}
+        }
+        Ok(true)
+    }
+
+    /// Anota si hay un panel de Windows abierto; nunca conviven con los nuestros.
+    fn see_panel(&mut self) {
+        if let Some(p) = wl::panel() {
+            self.panel = Some((p, Instant::now()));
+            if self.pop.as_ref().is_some_and(|p| !p.closing && p.show > 0.9) {
+                self.close_popup();
+            }
+        }
+    }
+
     fn check_outside(&mut self) {
         self.track_mouse();
         let mut p = POINT::default();
@@ -1718,23 +2161,21 @@ impl App {
         if self.hidden {
             return Ok(());
         }
+        self.see_panel();
+        if self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Volume && !p.closing && p.sliding.is_none()) {
+            // Salidas y apps que aparecen o cambian con el panel abierto.
+            let rows = self.volume_rows();
+            if self.pop.as_ref().is_some_and(|p| p.rows != rows) {
+                self.draw_popup()?;
+            }
+        }
         self.reload_config()?;
+        if self.bt.busy.is_some() {
+            self.sync_items()?;
+        }
         if tray::take_changed() && self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Tray && !p.closing) {
             self.draw_popup()?;
         }
-        // Un clic fuera del panel lo cierra.
-        let down = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8001 != 0 };
-        if down && !self.buttons_down && self.pop.as_ref().is_some_and(|p| !p.closing && p.show > 0.9) {
-            let mut pt = POINT::default();
-            let over = unsafe {
-                let _ = GetCursorPos(&mut pt);
-                WindowFromPoint(pt)
-            };
-            if over != self.pop_input && over != self.input {
-                self.close_popup();
-            }
-        }
-        self.buttons_down = down;
         let now = Local::now().format("%d%H%M").to_string();
         if self.messages.len() > 1 && !self.reading && self.slide_at.elapsed() > Duration::from_secs(5) {
             self.slide_at = Instant::now();
@@ -1806,8 +2247,21 @@ impl App {
     }
 
     fn click(&mut self, k: Kind) -> Result<bool> {
-        if !matches!(k, Kind::Tray | Kind::Usage) && self.pop.is_some() {
+        let again = self.menu_at(&k);
+        if !matches!(k, Kind::Tray | Kind::Usage | Kind::Vol | Kind::Net | Kind::Bluetooth | Kind::Prefs) && self.pop.is_some() {
             self.close_popup();
+        }
+        // El botón que abrió un panel de Windows también lo cierra.
+        if let Some(p) = self.panel_down.take() {
+            wl::close_panel();
+            self.panel = None;
+            let own = match k {
+                Kind::Clock => wl::Panel::Notifications,
+                _ => wl::Panel::Start,
+            };
+            if p == own && matches!(k, Kind::Clock | Kind::Start) {
+                return Ok(true);
+            }
         }
         match k {
             Kind::Start => wl::chord(&[VK_LWIN]),
@@ -1817,17 +2271,21 @@ impl App {
                     [] => self.start_app(&k),
                     [w] if w.hwnd == self.active && unsafe { !IsIconic(h(w.hwnd)).as_bool() } => wl::minimize(h(w.hwnd)),
                     [w] => wl::activate(h(w.hwnd)),
+                    _ if again => {}
                     many => {
-                        let labels: Vec<(u32, String)> =
-                            many.iter().enumerate().map(|(i, w)| (i as u32 + 1, w.title.clone())).collect();
-                        let c = self.menu(&labels);
-                        if let Some(w) = (c as usize).checked_sub(1).and_then(|i| many.get(i)) {
-                            wl::activate(h(w.hwnd));
-                        }
+                        let wins: Vec<isize> = many.iter().map(|w| w.hwnd).collect();
+                        let rows = self.window_rows(&k);
+                        self.menu(Kind::App(k), rows, move |_, c| {
+                            if let Some(w) = wins.get(c as usize - 100) {
+                                wl::activate(h(*w));
+                            }
+                            Ok(())
+                        })?;
                     }
                 }
             }
-            Kind::More => self.more_menu(),
+            Kind::More if again => {}
+            Kind::More => self.more_menu()?,
             Kind::Spotify => self.click_spotify(),
             Kind::YouTube => self.click_youtube(),
             Kind::WhatsApp => self.open_or_focus(Kind::WhatsApp, WHATSAPP),
@@ -1843,36 +2301,39 @@ impl App {
             },
             Kind::Usage => self.toggle_popup(PopKind::Usage)?,
             Kind::Tray => self.toggle_popup(PopKind::Tray)?,
-            Kind::Net => match self.net {
-                Net::Wifi(..) => wl::open("ms-availablenetworks:"),
-                _ => wl::chord(&[VK_LWIN, VK_A]),
-            },
-            Kind::Vol => wl::chord(&[VK_LWIN, VK_LCONTROL, VK_V]),
+            Kind::Net => self.toggle_popup(PopKind::Wifi)?,
+            Kind::Bluetooth => self.toggle_popup(PopKind::Bluetooth)?,
+            Kind::Vol => self.toggle_popup(PopKind::Volume)?,
             Kind::Clock => wl::chord(&[VK_LWIN, VK_N]),
             Kind::Battery => wl::open("ms-settings:powersleep"),
-            Kind::Prefs => return self.preferences(),
+            Kind::Prefs => self.toggle_popup(PopKind::Prefs)?,
             Kind::Sep => {}
         }
         Ok(true)
     }
 
-    /// Las apps que no caben: una entrada por ventana, o la app si no tiene ninguna.
-    fn more_menu(&mut self) {
-        let mut rows: Vec<(String, Option<isize>, String)> = vec![];
-        for k in &self.extra {
-            let name = wl::app_name(k);
-            let wins: Vec<&Win> = self.wins.iter().filter(|w| w.key.eq_ignore_ascii_case(k)).collect();
-            match wins.as_slice() {
-                [] => rows.push((k.clone(), None, name)),
-                [w] => rows.push((k.clone(), Some(w.hwnd), name)),
-                many => rows.extend(many.iter().map(|w| (k.clone(), Some(w.hwnd), format!("{name}: {}", w.title)))),
-            }
+    fn connect(&self, address: u64, on: bool) {
+        if self.bt.busy.is_none() {
+            let _ = self.radio.send(bluetooth::Command::Connect(address, on));
         }
-        let e: Vec<(u32, String)> = rows.iter().enumerate().map(|(i, r)| (i as u32 + 1, r.2.clone())).collect();
-        match (self.menu(&e) as usize).checked_sub(1).and_then(|i| rows.get(i)) {
-            Some((_, Some(w), _)) => wl::activate(h(*w)),
-            Some((k, None, _)) => wl::launch(k),
-            None => {}
+    }
+
+    fn bluetooth_tip(&self) -> String {
+        let b = &self.bt;
+        let name = |a: u64| b.devices.iter().find(|d| d.address == a).map_or("el dispositivo", |d| &d.name);
+        if let Some((a, on)) = b.busy {
+            return format!("{} {}…", if on { "Conectando" } else { "Desconectando" }, name(a));
+        }
+        if let Some(a) = b.failed {
+            return format!("{} no responde. ¿Está encendido y cerca?", name(a));
+        }
+        let on: Vec<&str> = b.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
+        match b.devices.as_slice() {
+            _ if !b.on => "Bluetooth apagado".into(),
+            _ if !on.is_empty() => on.join(", "),
+            [] => "Bluetooth".into(),
+            [d] => format!("Conectar {}", d.name),
+            _ => "Bluetooth: nada conectado".into(),
         }
     }
 
@@ -1893,7 +2354,8 @@ impl App {
     }
 
     fn tray_click(&mut self, x: i32, y: i32, c: Click) {
-        let Some(t) = self.popup_hit(x, y).and_then(|i| self.pop.as_ref()?.icons.get(i).cloned()) else { return };
+        let Some(Act::Tray(i)) = self.popup_hit(x, y) else { return };
+        let Some(t) = self.pop.as_ref().and_then(|p| p.icons.get(i).cloned()) else { return };
         let mut p = POINT::default();
         unsafe {
             let _ = GetCursorPos(&mut p);
@@ -1906,187 +2368,209 @@ impl App {
 
     // ---------------------------------------------------------------- menús
 
-    /// Menú nativo sobre el cursor. Un texto vacío es un separador; 0 = cancelado.
-    fn menu(&mut self, entries: &[(u32, String)]) -> u32 {
-        unsafe {
-            let Ok(root) = CreatePopupMenu() else { return 0 };
-            let mut m = root;
-            for (id, t) in entries {
-                if let Some(name) = t.strip_prefix(SUB) {
-                    let Ok(sub) = CreatePopupMenu() else { continue };
-                    let _ = AppendMenuW(root, MF_POPUP, sub.0 as usize, &HSTRING::from(name));
-                    m = sub;
-                    continue;
-                }
-                if t == END {
-                    m = root;
-                    continue;
-                }
-                let _ = if t.is_empty() {
-                    AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null())
-                } else {
-                    let (off, t) = t.strip_prefix(OFF).map_or((false, t.as_str()), |t| (true, t));
-                    let (on, t) = t.strip_prefix('\u{1}').map_or((false, t), |t| (true, t));
-                    let t: String = t.replace('&', "&&").chars().take(80).collect();
-                    let f = if on { MF_STRING | MF_CHECKED } else { MF_STRING };
-                    let f = if off { f | MF_GRAYED } else { f };
-                    AppendMenuW(m, f, *id as usize, &HSTRING::from(t))
-                };
+    /// Menú de cristal sobre `anchor`. `pick` recibe el número de la fila pulsada (`Act::Pick`).
+    fn menu(&mut self, anchor: Kind, rows: Vec<Body>, pick: impl FnOnce(&mut App, u32) -> Result<()> + 'static) -> Result<()> {
+        self.open_popup(PopKind::Menu, anchor, rows, Some(Box::new(pick)))
+    }
+
+    fn menu_at(&self, k: &Kind) -> bool {
+        self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Menu && !p.closing && p.anchor == *k)
+    }
+
+    /// Las apps que no caben: una fila por ventana, o la app si no tiene ninguna.
+    fn more_menu(&mut self) -> Result<()> {
+        let mut rows = vec![];
+        let mut what: Vec<(String, Option<isize>)> = vec![];
+        for k in self.extra.clone() {
+            self.know_app(&k);
+            let name = self.icons.get(&k).map_or(String::new(), |i| i.0.clone());
+            let wins: Vec<&Win> = self.wins.iter().filter(|w| w.key.eq_ignore_ascii_case(&k)).collect();
+            let mut add = |text: String, w: Option<isize>| {
+                let act = Some(Act::Pick(what.len() as u32));
+                rows.push(Body::Item(Row { act, text, icon: Some(k.clone()), ..Default::default() }));
+                what.push((k.clone(), w));
+            };
+            match wins.as_slice() {
+                [] => add(name, None),
+                [w] => add(name, Some(w.hwnd)),
+                many => many.iter().for_each(|w| add(w.title.clone(), Some(w.hwnd))),
             }
-            let mut p = POINT::default();
-            let _ = GetCursorPos(&mut p);
-            let before = GetForegroundWindow();
-            let _ = SetForegroundWindow(self.input);
-            let top = self.to_screen(0.0, self.dock_rect.1, 1.0, 1.0).top - (30.0 * self.scale) as i32;
-            let f = TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_CENTERALIGN;
-            let r = TrackPopupMenu(root, f, p.x, top.min(p.y), None, self.input, None).0 as u32;
-            let _ = DestroyMenu(root);
-            if r == 0 {
-                let _ = SetForegroundWindow(before);
+        }
+        self.menu(Kind::More, rows, move |_, c| {
+            match what.get(c as usize) {
+                Some((_, Some(w))) => wl::activate(h(*w)),
+                Some((k, None)) => wl::launch(k),
+                None => {}
             }
-            self.mouse = None;
-            self.wake();
-            r
+            Ok(())
+        })
+    }
+
+    /// Guarda el nombre y el icono de una app para dibujarlos en los paneles.
+    fn know_app(&mut self, key: &str) {
+        self.icons.entry(key.to_string()).or_insert_with(|| match key {
+            system::SYSTEM_SOUNDS => ("Sistema".into(), None),
+            k => (wl::app_name(k), wl::app_icon(k, 48)),
+        });
+    }
+
+    fn context_menu(&mut self, k: Option<Kind>) -> Result<()> {
+        let Some(k) = k else { return Ok(()) };
+        if self.menu_at(&k) || (k == Kind::Prefs && self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Prefs && !p.closing)) {
+            self.close_popup();
+            return Ok(());
+        }
+        let row = |id: u32, t: &str| Body::Item(Row { act: Some(Act::Pick(id)), text: t.into(), ..Default::default() });
+        let remove = || row(9, "Quitar del dock");
+        match k.clone() {
+            Kind::App(key) => {
+                let wins: Vec<isize> =
+                    self.wins.iter().filter(|w| w.key.eq_ignore_ascii_case(&key)).map(|w| w.hwnd).collect();
+                let mut rows = self.window_rows(&key);
+                if !rows.is_empty() {
+                    rows.push(Body::Line);
+                }
+                let pinned = self.cfg.is_pinned(&key);
+                rows.push(row(1, if wins.is_empty() { "Abrir" } else { "Nueva ventana" }));
+                rows.push(row(2, if pinned { "Desanclar del dock" } else { "Anclar al dock" }));
+                if !wins.is_empty() {
+                    rows.push(row(3, if wins.len() > 1 { "Cerrar todas las ventanas" } else { "Cerrar ventana" }));
+                }
+                self.menu(k, rows, move |a, c| {
+                    match c {
+                        1 => a.start_app(&key),
+                        2 => {
+                            if pinned {
+                                a.cfg.pins.retain(|p| !p.eq_ignore_ascii_case(&key));
+                            } else {
+                                a.cfg.pins.push(key);
+                            }
+                            a.cfg.save();
+                            a.sync_items()?;
+                        }
+                        3 => wins.iter().for_each(|w| wl::close(h(*w))),
+                        _ => {
+                            if let Some(w) = wins.get(c as usize - 100) {
+                                wl::activate(h(*w));
+                            }
+                        }
+                    }
+                    Ok(())
+                })
+            }
+            Kind::More => self.more_menu(),
+            Kind::Session => {
+                let list = self.claude.sessions.clone();
+                if list.is_empty() {
+                    return Ok(());
+                }
+                let rows = list.iter().enumerate().map(|(i, s)| {
+                    let detail = if s.pid.is_some() { "abierta".into() } else { claude::ago(s.modified) };
+                    Body::Item(Row { act: Some(Act::Pick(i as u32)), text: s.title.clone(), detail, ..Default::default() })
+                });
+                self.menu(k, rows.collect(), move |a, c| {
+                    if let Some(s) = list.get(c as usize) {
+                        a.open_session(s);
+                    }
+                    Ok(())
+                })
+            }
+            Kind::Game(id) => {
+                let rows = vec![row(1, "Jugar"), row(2, "Ver en la biblioteca"), row(3, "Abrir Steam"), Body::Line, remove()];
+                self.menu(k, rows, move |a, c| {
+                    match c {
+                        1 => wl::open(&format!("steam://rungameid/{id}")),
+                        2 => wl::open(&format!("steam://nav/games/details/{id}")),
+                        3 => wl::open("steam://open/games"),
+                        _ => a.toggle_widget("steam")?,
+                    }
+                    Ok(())
+                })
+            }
+            Kind::Start => {
+                self.close_popup();
+                wl::chord(&[VK_LWIN, VK_X]);
+                Ok(())
+            }
+            Kind::Spotify => {
+                let mut rows = vec![];
+                if let Some(t) = &self.playing {
+                    rows.push(row(1, if t.playing { "Pausar" } else { "Reproducir" }));
+                    rows.push(row(2, "Siguiente"));
+                    rows.push(Body::Line);
+                }
+                rows.push(row(3, "Abrir Spotify"));
+                rows.push(remove());
+                self.menu(k, rows, |a, c| {
+                    match c {
+                        1 => drop(a.commands.send(Command::Toggle)),
+                        2 => drop(a.commands.send(Command::Next)),
+                        3 => a.open_or_focus(Kind::Spotify, &crate::feeds::spotify()),
+                        _ => a.toggle_widget("spotify")?,
+                    }
+                    Ok(())
+                })
+            }
+            Kind::YouTube => {
+                let rows = vec![row(1, "Abrir YouTube"), row(2, "Suscripciones"), row(3, "Ver más tarde"), Body::Line, remove()];
+                self.menu(k, rows, |a, c| {
+                    match c {
+                        1 => a.click_youtube(),
+                        2 => wl::open("https://www.youtube.com/feed/subscriptions"),
+                        3 => wl::open("https://www.youtube.com/playlist?list=WL"),
+                        _ => a.toggle_widget("youtube")?,
+                    }
+                    Ok(())
+                })
+            }
+            Kind::WhatsApp => self.menu(k, vec![row(1, "Abrir WhatsApp"), remove()], |a, c| {
+                match c {
+                    1 => a.open_or_focus(Kind::WhatsApp, WHATSAPP),
+                    _ => a.toggle_widget("whatsapp")?,
+                }
+                Ok(())
+            }),
+            Kind::Bluetooth => self.menu(k, vec![row(1, "Configuración de Bluetooth"), remove()], |a, c| {
+                match c {
+                    1 => wl::open("ms-settings:bluetooth"),
+                    _ => a.toggle_widget("bluetooth")?,
+                }
+                Ok(())
+            }),
+            Kind::Vol => {
+                let mute = if self.vol.muted { "Activar sonido" } else { "Silenciar" };
+                self.menu(k, vec![row(1, mute), row(2, "Configuración de sonido")], |a, c| match c {
+                    1 => a.set_volume(system::toggle_mute()),
+                    _ => {
+                        wl::open("ms-settings:sound");
+                        Ok(())
+                    }
+                })
+            }
+            Kind::Net => self.settings_menu(k, "Configuración de red", "ms-settings:network"),
+            Kind::Clock => self.settings_menu(k, "Ajustar fecha y hora", "ms-settings:dateandtime"),
+            Kind::Battery => self.settings_menu(k, "Configuración de energía", "ms-settings:powersleep"),
+            Kind::Prefs => self.toggle_popup(PopKind::Prefs),
+            _ => Ok(()),
         }
     }
 
-    fn context_menu(&mut self, k: Option<Kind>) -> Result<bool> {
-        let mut e: Vec<(u32, String)> = vec![];
-        match &k {
-            Some(Kind::App(key)) => {
-                let wins: Vec<Win> = self.wins.iter().filter(|w| w.key.eq_ignore_ascii_case(key)).cloned().collect();
-                for (i, w) in wins.iter().enumerate() {
-                    e.push((100 + i as u32, w.title.clone()));
-                }
-                if !wins.is_empty() {
-                    e.push((0, String::new()));
-                }
-                let pinned = self.cfg.is_pinned(key);
-                e.push((1, if wins.is_empty() { "Abrir" } else { "Nueva ventana" }.into()));
-                e.push((2, if pinned { "Desanclar del dock" } else { "Anclar al dock" }.into()));
-                if !wins.is_empty() {
-                    e.push((3, if wins.len() > 1 { "Cerrar todas las ventanas" } else { "Cerrar ventana" }.into()));
-                }
-                match self.menu(&e) {
-                    0 => {}
-                    1 => self.start_app(key),
-                    2 => {
-                        if pinned {
-                            self.cfg.pins.retain(|p| !p.eq_ignore_ascii_case(key));
-                        } else {
-                            self.cfg.pins.push(key.clone());
-                        }
-                        self.cfg.save();
-                        self.sync_items()?;
-                    }
-                    3 => wins.iter().for_each(|w| wl::close(h(w.hwnd))),
-                    c => {
-                        if let Some(w) = wins.get(c as usize - 100) {
-                            wl::activate(h(w.hwnd));
-                        }
-                    }
-                }
-                return Ok(true);
-            }
-            Some(Kind::More) => self.more_menu(),
-            Some(Kind::Session) => {
-                let list = self.claude.sessions.clone();
-                for (i, s) in list.iter().enumerate() {
-                    let when = if s.pid.is_some() { "abierta".into() } else { claude::ago(s.modified) };
-                    e.push((100 + i as u32, format!("{}  ({when})", s.title)));
-                }
-                if e.is_empty() {
-                    return Ok(true);
-                }
-                if let Some(s) = (self.menu(&e) as usize).checked_sub(100).and_then(|i| list.get(i)) {
-                    self.open_session(s);
-                }
-                return Ok(true);
-            }
-            Some(Kind::Game(id)) => {
-                let e = [(1, "Jugar".to_string()), (2, "Ver en la biblioteca".into()), (3, "Abrir Steam".into()), (9, "Quitar del dock".into())];
-                match self.menu(&e) {
-                    1 => wl::open(&format!("steam://rungameid/{id}")),
-                    2 => wl::open(&format!("steam://nav/games/details/{id}")),
-                    3 => wl::open("steam://open/games"),
-                    9 => self.toggle_widget("steam")?,
-                    _ => {}
-                }
-                return Ok(true);
-            }
-            Some(Kind::Start) => {
-                wl::chord(&[VK_LWIN, VK_X]);
-                return Ok(true);
-            }
-            Some(Kind::Spotify) => {
-                if let Some(t) = &self.playing {
-                    e.push((1, if t.playing { "Pausar" } else { "Reproducir" }.into()));
-                    e.push((2, "Siguiente".into()));
-                    e.push((0, String::new()));
-                }
-                e.push((3, "Abrir Spotify".into()));
-                e.push((9, "Quitar del dock".into()));
-                match self.menu(&e) {
-                    1 => drop(self.commands.send(Command::Toggle)),
-                    2 => drop(self.commands.send(Command::Next)),
-                    3 => self.open_or_focus(Kind::Spotify, &crate::feeds::spotify()),
-                    9 => self.toggle_widget("spotify")?,
-                    _ => {}
-                }
-            }
-            Some(Kind::YouTube) => {
-                e.push((1, "Abrir YouTube".into()));
-                e.push((2, "Suscripciones".into()));
-                e.push((3, "Ver más tarde".into()));
-                e.push((0, String::new()));
-                e.push((9, "Quitar del dock".into()));
-                match self.menu(&e) {
-                    1 => self.click_youtube(),
-                    2 => wl::open("https://www.youtube.com/feed/subscriptions"),
-                    3 => wl::open("https://www.youtube.com/playlist?list=WL"),
-                    9 => self.toggle_widget("youtube")?,
-                    _ => {}
-                }
-            }
-            Some(Kind::WhatsApp) => match self.menu(&[(1, "Abrir WhatsApp".into()), (9, "Quitar del dock".into())]) {
-                1 => self.open_or_focus(Kind::WhatsApp, WHATSAPP),
-                9 => self.toggle_widget("whatsapp")?,
-                _ => {}
-            },
-            Some(Kind::Net) => {
-                if self.menu(&[(1, "Configuración de red".into())]) == 1 {
-                    wl::open("ms-settings:network");
-                }
-            }
-            Some(Kind::Vol) => {
-                let mute = if self.vol.muted { "Activar sonido" } else { "Silenciar" };
-                e.push((1, mute.into()));
-                e.push((2, "Mezclador de volumen".into()));
-                e.push((3, "Configuración de sonido".into()));
-                match self.menu(&e) {
-                    1 => {
-                        self.vol = system::toggle_mute();
-                        self.sync_items()?;
-                    }
-                    2 => wl::open("ms-settings:apps-volume"),
-                    3 => wl::open("ms-settings:sound"),
-                    _ => {}
-                }
-            }
-            Some(Kind::Clock) => {
-                if self.menu(&[(1, "Ajustar fecha y hora".into())]) == 1 {
-                    wl::open("ms-settings:dateandtime");
-                }
-            }
-            Some(Kind::Battery) => {
-                if self.menu(&[(1, "Configuración de energía".into())]) == 1 {
-                    wl::open("ms-settings:powersleep");
-                }
-            }
-            Some(Kind::Prefs) => return self.preferences(),
-            _ => {}
-        }
-        Ok(true)
+    fn settings_menu(&mut self, k: Kind, text: &str, target: &'static str) -> Result<()> {
+        let row = Body::Item(Row { act: Some(Act::Pick(1)), text: text.into(), ..Default::default() });
+        self.menu(k, vec![row], move |_, _| {
+            wl::open(target);
+            Ok(())
+        })
+    }
+
+    /// Una fila por ventana de la app, con números desde 100.
+    fn window_rows(&self, key: &str) -> Vec<Body> {
+        let wins = self.wins.iter().filter(|w| w.key.eq_ignore_ascii_case(key)).enumerate();
+        wins.map(|(i, w)| {
+            let act = Some(Act::Pick(100 + i as u32));
+            Body::Item(Row { act, text: w.title.clone(), current: w.hwnd == self.active, ..Default::default() })
+        })
+        .collect()
     }
 
     fn toggle_widget(&mut self, id: &str) -> Result<()> {
@@ -2099,62 +2583,38 @@ impl App {
         self.sync_items()
     }
 
-    fn preferences(&mut self) -> Result<bool> {
-        const QUIT: u32 = 900;
-        const AUTO: u32 = 901;
-        const CONF: u32 = 902;
-        let mark = |on: bool| if on { "\u{1}" } else { "" };
-        let mut e: Vec<(u32, String)> = vec![(0, format!("{SUB}Tamaño"))];
-        let now = (self.cfg.size * 100.0).round() as u32;
-        for (i, s) in SIZES.iter().enumerate() {
-            e.push((200 + i as u32, format!("{}{s} %", mark(*s == now))));
+    fn prefs_rows(&self) -> Vec<Body> {
+        let fold = |t: &'static str, value: String| Body::Fold { act: Act::Fold(t), text: t.into(), value, open: self.fold == Some(t) };
+        let option = |act, text: String, current| Body::Item(Row { act: Some(act), text, current, inset: true, ..Default::default() });
+        let size = (self.cfg.size * 100.0).round() as u32;
+        let mut r = vec![
+            Body::Title { text: "Liquid Dock".into(), value: env!("CARGO_PKG_VERSION").into(), power: None },
+            fold(SIZE, format!("{size} %")),
+        ];
+        if self.fold == Some(SIZE) {
+            r.extend(SIZES.map(|s| option(Act::Size(s), format!("{s} %"), s == size)));
         }
-        e.push((0, END.into()));
-        e.push((0, format!("{SUB}Icono de Inicio")));
-        for (i, (id, name)) in START_ICONS.iter().enumerate() {
-            e.push((300 + i as u32, format!("{}{name}", mark(*id == self.cfg.start_icon))));
+        let icon = START_ICONS.iter().find(|i| i.0 == self.cfg.start_icon).map_or("", |i| i.1);
+        r.push(fold(START_ICON, icon.into()));
+        if self.fold == Some(START_ICON) {
+            r.extend(START_ICONS.map(|(id, name)| option(Act::StartIcon(id), name.into(), id == self.cfg.start_icon)));
         }
-        e.push((0, END.into()));
-        e.push((0, format!("{SUB}Widgets")));
-        for (i, (id, name)) in WIDGETS.iter().enumerate() {
-            let t = if self.has_app(id) {
-                format!("{}{name}", mark(self.shown(id)))
-            } else {
-                format!("{OFF}{name} (no instalado)")
-            };
-            e.push((400 + i as u32, t));
+        r.push(fold(WIDGET_LIST, String::new()));
+        if self.fold == Some(WIDGET_LIST) {
+            r.extend(WIDGETS.map(|(id, name)| match self.has_app(id) {
+                true => Body::Switch { act: Act::Widget(id), text: name.into(), on: self.shown(id), inset: true },
+                false => {
+                    let detail = if id == "bluetooth" { "Sin adaptador" } else { "No instalado" };
+                    Body::Item(Row { text: name.into(), detail: detail.into(), inset: true, ..Default::default() })
+                }
+            }));
         }
-        e.push((0, END.into()));
-        e.push((0, String::new()));
-        let auto = crate::autostart();
-        e.push((AUTO, format!("{}Iniciar con Windows", mark(auto))));
-        e.push((CONF, "Editar el archivo de configuración".into()));
-        e.push((0, String::new()));
-        e.push((QUIT, "Salir de Liquid Dock".into()));
-        match self.menu(&e) {
-            AUTO => crate::set_autostart(!auto),
-            CONF => {
-                self.cfg.save();
-                let _ = std::process::Command::new("notepad.exe")
-                    .arg(crate::config::data_dir().join("config.json"))
-                    .spawn();
-            }
-            c @ 200..=299 => {
-                self.cfg.size = SIZES[c as usize - 200] as f32 / 100.0;
-                self.cfg.save();
-                let (m, dpi) = monitor();
-                self.relayout(m, dpi * self.cfg.size)?;
-            }
-            c @ 300..=399 => {
-                self.cfg.start_icon = START_ICONS[c as usize - 300].0.into();
-                self.cfg.save();
-                self.sync_items()?;
-            }
-            c @ 400..=499 => self.toggle_widget(WIDGETS[c as usize - 400].0)?,
-            QUIT => return Ok(false),
-            _ => {}
+        r.push(Body::Line);
+        r.push(Body::Switch { act: Act::Autostart, text: "Iniciar con Windows".into(), on: crate::autostart(), inset: false });
+        for (act, text) in [(Act::EditConfig, "Editar el archivo de configuración"), (Act::Quit, "Salir de Liquid Dock")] {
+            r.push(Body::Item(Row { act: Some(act), text: text.into(), ..Default::default() }));
         }
-        Ok(true)
+        r
     }
 
     pub fn shutdown(&mut self) {

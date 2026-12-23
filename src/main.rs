@@ -1,28 +1,32 @@
 #![windows_subsystem = "windows"]
 //! Liquid Dock: dock de cristal para Windows 11.
 mod app;
+mod bluetooth;
 mod claude;
 mod config;
 mod feeds;
 mod fit;
 mod gfx;
 mod glass;
+mod panel;
 mod system;
 mod taskbar;
 mod tray;
+mod wifi;
 mod windows_list;
 
 use app::{App, Event};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::core::{w, Result, PCSTR, PCWSTR};
+use windows::core::{w, Result, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::Com::*;
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::WinRT::*;
@@ -40,6 +44,8 @@ pub struct Data {
     pub claude: claude::Snapshot,
     pub net: system::Net,
     pub vol: system::Volume,
+    pub bluetooth: bluetooth::State,
+    pub wifi: wifi::State,
     pub battery: Option<system::Battery>,
     pub installed: feeds::Installed,
 }
@@ -123,6 +129,33 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     LRESULT(0)
 }
 
+/// Avisa de los clics fuera del dock. Solo existe mientras hay un panel abierto.
+pub struct ClickWatch(HHOOK);
+
+impl ClickWatch {
+    pub fn start() -> Option<Self> {
+        unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), None, 0).ok().map(Self) }
+    }
+}
+
+impl Drop for ClickWatch {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = UnhookWindowsHookEx(self.0);
+        }
+    }
+}
+
+unsafe extern "system" fn on_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code >= 0 && matches!(wp.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+        let at = (*(lp.0 as *const MSLLHOOKSTRUCT)).pt;
+        if windows_list::class_name(WindowFromPoint(at)) != "LiquidDockInput" {
+            push(Event::Outside);
+        }
+    }
+    CallNextHookEx(None, code, wp, lp)
+}
+
 unsafe extern "system" fn on_win_event(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: i32, child: i32, _: u32, _: u32) {
     if obj != 0 || child != 0 || hwnd.is_invalid() {
         return;
@@ -160,7 +193,7 @@ fn publish(shared: &Shared, hwnd: isize, f: impl FnOnce(&mut Data)) {
     }
 }
 
-fn workers(shared: Shared, commands: std::sync::mpsc::Receiver<feeds::Command>, hwnd: isize) {
+fn workers(shared: Shared, commands: Receiver<feeds::Command>, radio: Receiver<bluetooth::Command>, wifi: Receiver<wifi::Command>, hwnd: isize) {
     let spawn = |f: Box<dyn FnOnce(Shared) + Send>| {
         let s = shared.clone();
         std::thread::spawn(move || unsafe {
@@ -186,6 +219,8 @@ fn workers(shared: Shared, commands: std::sync::mpsc::Receiver<feeds::Command>, 
             std::thread::sleep(Duration::from_millis(500));
         }
     }));
+    spawn(Box::new(move |s| bluetooth::run(s, radio, hwnd)));
+    spawn(Box::new(move |s| wifi::run(s, wifi, hwnd)));
     spawn(Box::new(move |s| feeds::media_loop(commands, |p| publish(&s, hwnd, |d| d.playing = p))));
     spawn(Box::new(move |s| loop {
         let m = feeds::messages().unwrap_or_default();
@@ -235,24 +270,12 @@ fn guard(pid: u32) {
     }
 }
 
-/// Menús nativos en oscuro. Función sin documentar de uxtheme (ordinal 135); si no está, se quedan claros.
-fn dark_menus() {
-    unsafe {
-        let Ok(m) = LoadLibraryW(w!("uxtheme.dll")) else { return };
-        if let Some(f) = GetProcAddress(m, PCSTR(135 as *const u8)) {
-            let set: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(f);
-            set(2);
-        }
-    }
-}
-
 fn run() -> Result<()> {
     unsafe {
         let _mutex = CreateMutexW(None, true, w!("Local\\LiquidDock"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(());
         }
-        dark_menus();
         RoInitialize(RO_INIT_SINGLETHREADED)?;
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions {
             dwSize: size_of::<DispatcherQueueOptions>() as u32,
@@ -312,8 +335,8 @@ fn run() -> Result<()> {
             let mut s = shared.lock().unwrap();
             (s.installed, s.battery) = (feeds::installed(), system::battery());
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = App::new(cfg, shared.clone(), tx, stage, input, pop)?;
+        let ((tx, rx), (radio_tx, radio_rx), (wifi_tx, wifi_rx)) = (channel(), channel(), channel());
+        let mut app = App::new(cfg, shared.clone(), tx, radio_tx, wifi_tx, stage, input, pop)?;
         tray::start();
         if std::env::args().any(|a| a == "--demo") {
             // Con --sin-apps se ve como en un portátil sin ninguna de las apps de los widgets.
@@ -322,11 +345,12 @@ fn run() -> Result<()> {
                 *d = feeds::demo();
                 if bare {
                     d.installed = Default::default();
+                    d.bluetooth = Default::default();
                     d.battery = Some(system::Battery { percent: 12, charging: false });
                 }
             });
         } else {
-            workers(shared, rx, input.0 as isize);
+            workers(shared, rx, radio_rx, wifi_rx, input.0 as isize);
         }
         for (a, b) in [
             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),

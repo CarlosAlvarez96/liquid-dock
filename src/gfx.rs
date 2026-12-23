@@ -24,6 +24,7 @@ pub const FAINT: Rgba = [1.0, 1.0, 1.0, 0.16];
 pub const CORAL: Rgba = [0.95, 0.55, 0.42, 1.0];
 pub const GREEN: Rgba = [0.40, 0.86, 0.55, 1.0];
 pub const AMBER: Rgba = [0.98, 0.76, 0.35, 1.0];
+pub const BLUE: Rgba = [0.36, 0.67, 1.0, 1.0];
 pub const RED: Rgba = [0.98, 0.42, 0.42, 1.0];
 
 #[derive(Clone, Copy, PartialEq)]
