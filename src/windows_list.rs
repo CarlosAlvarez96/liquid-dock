@@ -89,7 +89,34 @@ fn app_key(hwnd: HWND, pid: u32) -> Option<String> {
         return Some(a);
     }
     let (aumid, exe) = process_identity(pid);
-    aumid.or(exe)
+    aumid.or(exe).map(|k| lasting(&k))
+}
+
+/// Algunas apps (Claude, Discord…) se instalan en `app-VERSIÓN` y cambian de carpeta al actualizarse.
+/// Devuelve la ruta que no cambia: su lanzador o, si no tiene, el programa de la versión más nueva.
+pub fn lasting(key: &str) -> String {
+    let find = || {
+        let exe = std::path::Path::new(key);
+        let name = exe.file_name()?;
+        version(exe.parent()?)?;
+        let home = exe.parent()?.parent()?;
+        if !home.join("Update.exe").is_file() {
+            return None;
+        }
+        let starter = home.join(name);
+        if starter.is_file() {
+            return Some(starter);
+        }
+        let all = std::fs::read_dir(home).ok()?.flatten().map(|e| e.path());
+        all.filter(|d| d.join(name).is_file()).filter_map(|d| Some((version(&d)?, d))).max().map(|(_, d)| d.join(name))
+    };
+    find().map_or(key.into(), |p| p.to_string_lossy().into_owned())
+}
+
+/// De `app-1.20.3`, [1, 20, 3].
+fn version(dir: &std::path::Path) -> Option<Vec<u64>> {
+    let v = dir.file_name()?.to_str()?.strip_prefix("app-")?;
+    v.split(['.', '-']).map(|n| n.parse().ok()).collect()
 }
 
 pub fn is_cloaked(hwnd: HWND) -> bool {
@@ -187,6 +214,32 @@ pub fn app_icon(key: &str, size: i32) -> Option<Pixels> {
         let _ = DeleteObject(bmp.into());
         p
     }
+}
+
+type Loading = std::thread::JoinHandle<Option<Pixels>>;
+static LOADING: std::sync::Mutex<Vec<(String, i32, Loading)>> = std::sync::Mutex::new(vec![]);
+
+/// Empieza a cargar iconos, cada uno en su hilo. Los recoge `ready_icon`.
+pub fn preload_icons(mut keys: Vec<String>, size: i32) {
+    use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
+    keys.sort_by_key(|k| k.to_lowercase());
+    keys.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    let Ok(mut l) = LOADING.lock() else { return };
+    for k in keys.into_iter().take(24) {
+        let key = k.clone();
+        l.push((k, size, std::thread::spawn(move || {
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            app_icon(&key, size)
+        })));
+    }
+}
+
+pub fn ready_icon(key: &str, size: i32) -> Option<Pixels> {
+    let found = LOADING.lock().ok().and_then(|mut l| {
+        let i = l.iter().position(|(k, s, _)| *s == size && k.eq_ignore_ascii_case(key))?;
+        Some(l.swap_remove(i).2)
+    });
+    found.and_then(|t| t.join().ok().flatten()).or_else(|| app_icon(key, size))
 }
 
 pub const TRASH: &str = "shell:RecycleBinFolder";
@@ -480,7 +533,7 @@ pub fn taskbar_pins() -> Vec<String> {
     let windir = std::env::var("WINDIR").unwrap_or("C:\\Windows".into());
     let mut out = vec![format!("{windir}\\explorer.exe")];
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if let Some(t) = link_target(&e.path()) {
+        if let Some(t) = link_target(&e.path()).map(|t| lasting(&t)) {
             if std::path::Path::new(&t).is_file() && !out.iter().any(|o| o.eq_ignore_ascii_case(&t)) {
                 out.push(t);
             }
@@ -522,6 +575,23 @@ pub fn even(w: f32, h: f32) -> f32 {
     (0.89 / (w * h).sqrt()).min(1.0 / w).min(0.93 / h).min(1.4)
 }
 
+/// ¿Tiene por encima alguna ventana normal? Solo pasa si Windows la ha sacado de su sitio.
+pub fn buried(w: HWND) -> bool {
+    unsafe {
+        let mut at = GetWindow(w, GW_HWNDPREV);
+        // Con límite, por si el orden cambia mientras se recorre.
+        for _ in 0..2000 {
+            let Ok(p) = at else { return false };
+            let normal = GetWindowLongPtrW(p, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0;
+            if normal && IsWindowVisible(p).as_bool() && !is_cloaked(p) {
+                return true;
+            }
+            at = GetWindow(p, GW_HWNDPREV);
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,6 +605,28 @@ mod tests {
             assert!(h * f >= 0.69, "{w} x {h} queda en {}", h * f);
         }
         assert!((0.95 * even(1.0, 0.95)) / (0.76 * even(1.0, 0.76)) < 1.15);
+    }
+
+    #[test]
+    fn una_app_es_la_misma_al_actualizarse() {
+        let home = std::env::temp_dir().join(format!("liquid-dock-{}", std::process::id()));
+        let file = |p: &str| {
+            let f = home.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(&f, "").unwrap();
+            f.to_string_lossy().into_owned()
+        };
+        let (old, new) = (file("app-9.1.0\\a.exe"), file("app-10.0.2\\a.exe"));
+        // Sin Update.exe no es de las que se instalan así.
+        assert_eq!(lasting(&old), old);
+        file("Update.exe");
+        assert_eq!((lasting(&old), lasting(&new)), (new.clone(), new.clone()));
+        let starter = file("a.exe");
+        assert_eq!([&old, &new, &starter].map(|k| lasting(k)), [&starter; 3].map(String::clone));
+        // La versión borrada también se reconoce.
+        assert_eq!(lasting(&old.replace("9.1.0", "8.0.0")), starter);
+        assert_eq!(lasting("Una.App!Id"), "Una.App!Id");
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

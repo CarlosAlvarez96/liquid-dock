@@ -159,13 +159,14 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "liquid-dock"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "chrono",
  "serde",
  "serde_json",
  "windows",
  "windows-core",
+ "windows-future",
  "windows-numerics",
  "winresource",
 ]

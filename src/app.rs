@@ -2,7 +2,7 @@
 use crate::claude::{self, Limit, Session, Snapshot};
 use crate::config::Config;
 use crate::panel::{self, Act, Body, Item as Row};
-use crate::{bluetooth, fit, glass, wifi};
+use crate::{bluetooth, fit, glass, update, wifi};
 use crate::feeds::{Command, Game, Installed, Message, Track, WHATSAPP};
 use crate::gfx::*;
 use crate::idiomas::{percent, t};
@@ -153,6 +153,8 @@ struct Popup {
     clip: InsetClip,
     show: f32,
     closing: bool,
+    /// El botón del ratón se pulsó aquí, y no en el panel que hubiera antes.
+    down: bool,
 }
 
 pub struct App {
@@ -195,6 +197,7 @@ pub struct App {
     bt: bluetooth::State,
     radio: std::sync::mpsc::Sender<bluetooth::Command>,
     trash: i64,
+    update: update::State,
     files: bool,
     wifi: wifi::State,
     wlan: std::sync::mpsc::Sender<wifi::Command>,
@@ -213,6 +216,8 @@ pub struct App {
     drag: Option<Drag>,
     dock_rect: (f32, f32, f32, f32),
     input_rect: RECT,
+    /// Espacio de la pantalla que ya se le ha pedido a Windows.
+    reserved: Option<(RECT, i32)>,
     last: Instant,
     animating: bool,
     hidden: bool,
@@ -364,6 +369,15 @@ const WIDGETS: [(&str, &str); 7] = [
 const SIZES: [u32; 6] = [60, 70, 80, 90, 100, 120];
 const START_ICONS: [&str; 3] = ["azul", "loseta", "puntos"];
 
+/// Pide a la vez los iconos que saldrán al abrirse; de uno en uno se nota.
+pub fn preload(cfg: &Config) {
+    let size = (cfg.icon_size * cfg.zoom * monitor().1 * cfg.size).ceil() as i32;
+    let mut keys = cfg.pins.clone();
+    keys.extend([crate::feeds::spotify(), WHATSAPP.into()]);
+    keys.extend(wl::list().into_iter().map(|w| w.key));
+    wl::preload_icons(keys, size);
+}
+
 impl App {
     pub fn new(cfg: Config, shared: Shared, commands: std::sync::mpsc::Sender<Command>, radio: std::sync::mpsc::Sender<bluetooth::Command>, wlan: std::sync::mpsc::Sender<wifi::Command>, stage: HWND, input: HWND, pop_input: HWND) -> Result<Self> {
         let (mon, dpi) = monitor();
@@ -375,7 +389,7 @@ impl App {
         let tip = gfx.sprite(&gfx.root)?;
         tip.SetOpacity(0.0)?;
         let (battery, installed) = {
-            let d = shared.lock().unwrap();
+            let d = crate::lock(&shared);
             (d.battery, d.installed)
         };
         let mut a = Self {
@@ -411,12 +425,14 @@ impl App {
             mx: 0.0,
             zoom: 0.0,
             trash: 0,
+            update: Default::default(),
             files: false,
             pressed: None,
             press_x: 0.0,
             drag: None,
             dock_rect: (0.0, 0.0, 0.0, 0.0),
             input_rect: RECT::default(),
+            reserved: None,
             last: Instant::now(),
             animating: true,
             hidden: false,
@@ -433,7 +449,8 @@ impl App {
             cfg_time: crate::config::modified(),
         };
         a.share_pins();
-        taskbar::register_appbar(input);
+        let w = input.0 as isize;
+        taskbar::later(move || taskbar::register_appbar(h(w)));
         a.place_stage();
         a.refresh_windows()?;
         a.step()?;
@@ -469,7 +486,29 @@ impl App {
             );
         }
         if self.cfg.hide_taskbar {
-            taskbar::reserve(self.input, m, ((DOCK_H + 2.0 * MARGIN) * self.base) as i32);
+            let (w, tall) = (self.input.0 as isize, ((DOCK_H + 2.0 * MARGIN) * self.base) as i32);
+            // Windows recoloca todas las ventanas cada vez que se le pide.
+            if self.reserved.replace((m, tall)) != Some((m, tall)) {
+                taskbar::later(move || taskbar::reserve(h(w), m, tall));
+            }
+        }
+    }
+
+    /// Pone el dock y su panel por encima de todo.
+    fn raise(&self) {
+        let f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        for w in [self.stage, self.input, self.pop_input] {
+            unsafe {
+                let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, f);
+            }
+        }
+    }
+
+    /// Windows a veces baja el dock detrás de ventanas normales sin quitarle la marca de «siempre visible».
+    /// Los menús y avisos de otros programas sí pueden ir por encima.
+    fn keep_above(&self) {
+        if !self.hidden && [self.stage, self.input].into_iter().any(wl::buried) {
+            self.raise();
         }
     }
 
@@ -729,7 +768,7 @@ impl App {
         let size = (big * self.scale).ceil() as i32;
         let odd = wl::is_path(key) && !key.to_lowercase().ends_with(".exe");
         let own = self.wins.iter().find(|w| odd && w.key.eq_ignore_ascii_case(key));
-        let px = own.and_then(|w| wl::window_icon(wl::h(w.hwnd), size)).or_else(|| wl::app_icon(key, size));
+        let px = own.and_then(|w| wl::window_icon(wl::h(w.hwnd), size)).or_else(|| wl::ready_icon(key, size));
         self.gfx.paint(&it.face, big, big, self.scale, |p| {
             match &px {
                 Some(i) => {
@@ -1139,6 +1178,11 @@ impl App {
 
     fn refresh_windows(&mut self) -> Result<()> {
         self.wins = wl::list();
+        // Una app fijada puede actualizarse con el dock abierto.
+        if self.cfg.settle() {
+            self.cfg.save();
+            self.cfg_time = crate::config::modified();
+        }
         self.wins.extend(invented_apps(self.sim.1));
         let fg = unsafe { GetForegroundWindow() };
         if fg != self.input && fg != self.pop_input {
@@ -1479,8 +1523,9 @@ impl App {
             let _ = self.wlan.send(wifi::Command::Watch(true));
         }
         self.pop = Some(Popup {
-            kind, glass, face, anchor, at: (0.0, 0.0), _watch: crate::ClickWatch::start(), pick, scroll: 0.0, size: (0.0, 0.0), icons: vec![], rows, sliding: None, tall: 0.0, clip, hot: None, show: 0.0, closing: false,
+            kind, glass, face, anchor, at: (0.0, 0.0), _watch: crate::ClickWatch::start(), pick, scroll: 0.0, size: (0.0, 0.0), icons: vec![], rows, sliding: None, tall: 0.0, clip, hot: None, show: 0.0, closing: false, down: false,
         });
+        self.raise();
         self.draw_popup()?;
         self.sync_items()
     }
@@ -1654,7 +1699,7 @@ impl App {
     }
 
     fn popup_hit(&self, x: i32, y: i32) -> Option<Act> {
-        let p = self.pop.as_ref()?;
+        let p = self.pop.as_ref().filter(|p| !p.closing)?;
         let s = self.panel_scale();
         match p.kind {
             PopKind::Tray => {}
@@ -1715,6 +1760,9 @@ impl App {
                 }
             }
             Event::LeftDown(w) if w != input => {
+                if let Some(p) = &mut self.pop {
+                    p.down = true;
+                }
                 if let Some(p) = self.pop.as_mut().filter(|p| matches!(p.hot, Some(Act::Volume | Act::AppVolume(_)))) {
                     p.sliding = p.hot.clone();
                     let mut pt = POINT::default();
@@ -1750,6 +1798,7 @@ impl App {
                     return self.click(k.unwrap());
                 }
             }
+            Event::LeftUp(..) if !self.pop.as_mut().is_some_and(|p| std::mem::take(&mut p.down)) => {}
             Event::LeftUp(_, x, y) if self.pop.as_ref().is_some_and(|p| p.kind != PopKind::Tray) => return self.panel_click(x, y),
             Event::LeftUp(_, x, y) => self.tray_click(x, y, Click::Left),
             Event::Double(w, x, y) if w != input => self.tray_click(x, y, Click::Double),
@@ -1795,12 +1844,16 @@ impl App {
             }
             Event::Outside => self.close_popup(),
             Event::Tick => self.tick()?,
-            Event::WindowsChanged => self.refresh_windows()?,
+            Event::WindowsChanged => {
+                self.keep_above();
+                self.refresh_windows()?
+            }
             Event::WorkerData => {
-                let d = self.shared.lock().unwrap().clone();
+                let d = crate::lock(&self.shared).clone();
                 (self.claude, self.net, self.vol) = (d.claude, d.net, d.vol);
                 (self.playing, self.games, self.bt) = (d.playing, d.games, d.bluetooth);
                 (self.battery, self.installed, self.wifi, self.trash) = (d.battery, d.installed, d.wifi, d.trash);
+                self.update = d.update;
                 if d.messages != self.messages {
                     self.messages = d.messages;
                     (self.slide, self.slide_to, self.slide_at) = (0.0, 0.0, Instant::now());
@@ -1816,6 +1869,7 @@ impl App {
                 if (m, s) != (self.mon, self.base) {
                     self.relayout(m, s)?;
                 } else if self.cfg.hide_taskbar {
+                    self.reserved = None;
                     self.place_stage();
                 }
             }
@@ -1825,8 +1879,12 @@ impl App {
                 if now != self.explorer && now != 0 {
                     self.explorer = now;
                     if self.cfg.hide_taskbar {
-                        taskbar::register_appbar(self.input);
-                        taskbar::hide();
+                        let w = self.input.0 as isize;
+                        taskbar::later(move || {
+                            taskbar::register_appbar(h(w));
+                            taskbar::hide();
+                        });
+                        self.reserved = None;
                         self.place_stage();
                     }
                 }
@@ -1921,7 +1979,7 @@ impl App {
     /// Muestra un cambio de volumen hecho aquí, sin esperar a la próxima lectura.
     fn set_volume(&mut self, v: Volume) -> Result<()> {
         self.vol = v;
-        self.shared.lock().unwrap().vol = v;
+        crate::lock(&self.shared).vol = v;
         self.sync_items()?;
         if self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Volume && !p.closing) {
             self.draw_popup()?;
@@ -2146,6 +2204,7 @@ impl App {
                 crate::set_autostart(!crate::autostart());
                 self.draw_popup()?;
             }
+            Some(Act::Update) => update::advance(&self.shared, self.input.0 as isize),
             Some(Act::EditConfig) => {
                 self.close_popup();
                 self.cfg.save();
@@ -2248,6 +2307,7 @@ impl App {
         if self.hidden {
             return Ok(());
         }
+        self.keep_above();
         self.see_panel();
         if self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Volume && !p.closing && p.sliding.is_none()) {
             // Salidas y apps que aparecen o cambian con el panel abierto.
@@ -2770,6 +2830,21 @@ impl App {
         }
         r.push(Body::Line);
         r.push(Body::Switch { act: Act::Autostart, text: t!("autostart").into(), on: crate::autostart(), inset: false });
+        let (text, detail) = match &self.update {
+            update::State::Found(r) => (t!("update_to", r.version), ""),
+            s => (t!("update_search").into(), match s {
+                update::State::Searching => t!("update_searching"),
+                update::State::Latest => t!("update_latest"),
+                update::State::Downloading => t!("update_downloading"),
+                update::State::Installing => t!("update_installing"),
+                update::State::Failed => t!("update_failed"),
+                _ => "",
+            }),
+        };
+        r.push(Body::Item(Row {
+            act: Some(Act::Update), text, detail: detail.into(), failed: self.update == update::State::Failed,
+            current: matches!(self.update, update::State::Found(_)), ..Default::default()
+        }));
         for (act, text) in [(Act::EditConfig, t!("edit_config")), (Act::Quit, t!("quit"))] {
             r.push(Body::Item(Row { act: Some(act), text: text.into(), ..Default::default() }));
         }
@@ -2778,6 +2853,7 @@ impl App {
 
     pub fn shutdown(&mut self) {
         tray::stop();
+        taskbar::finish();
         taskbar::unregister_appbar(self.input);
         taskbar::restore();
         std::thread::sleep(Duration::from_millis(50));

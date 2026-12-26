@@ -10,7 +10,7 @@
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
 ![Rust](https://img.shields.io/badge/Rust-native-B7410E)
 ![MIT License](https://img.shields.io/badge/license-MIT-3DA639)
-![1.5 MB](https://img.shields.io/badge/size-1.5_MB-8A2BE2)
+![1.7 MB](https://img.shields.io/badge/size-1.7_MB-8A2BE2)
 
 ![Icons growing on hover and YouTube being dragged to a new position](docs/demo.gif)
 
@@ -92,7 +92,7 @@ With no session open, only the mascot is left. Click it to resume a saved one in
 |---|---|
 | 📐 **Always fits** | When space runs out it folds the widgets, then shrinks slightly, then moves the least used apps to a **+N** menu. |
 | 🕹️ **Stays out of games** | Disappears whenever an app goes full screen. |
-| 🪶 **Lightweight** | A single 1.5 MB program. No Electron, no WebView, no telemetry. |
+| 🪶 **Lightweight** | A single 1.7 MB program. No Electron, no WebView, no telemetry. |
 
 ## Installation
 
@@ -118,7 +118,8 @@ where it came from. To check your download with the [GitHub CLI](https://cli.git
 To remove it completely, open the installer again and choose **Uninstall Liquid Dock**, or go to
 Settings → Apps → Installed apps → Liquid Dock → Uninstall.
 
-**Updating?** Open the new installer: it detects the previous version, removes it and keeps your settings.
+**Updating?** From version 0.14.0 on, click the gear, then **Check for updates**. If there is a new one, click **Update**: it downloads it
+from GitHub, checks it against the published fingerprint, installs it and reopens the dock. You can also open the new installer yourself: it detects the previous version, removes it and keeps your settings.
 
 **Windows taskbar missing?** A watchdog process brings it back if Liquid Dock closes unexpectedly. If it is still
 missing, open Liquid Dock from the Start menu (Windows key) and quit it from the gear.
@@ -142,7 +143,7 @@ Liquid Dock will not run on that machine; we do not recommend turning it off jus
 | Network | Wi-Fi panel: switch, nearby networks, connect to saved ones | Network settings | |
 | Bluetooth | Panel: switch, connect or disconnect headphones and speakers | Settings, remove | Middle click: connect or disconnect, if you have just one |
 | Battery | Power settings | Power settings | |
-| Gear | Preferences: size, theme, glass opacity, Start icon, widgets, language, quit | Same | |
+| Gear | Preferences: size, theme, glass opacity, Start icon, widgets, language, updates, quit | Same | |
 | +N | Apps that do not fit | Same | |
 | Clock | Calendar | Set date and time | |
 
@@ -183,7 +184,7 @@ If you uninstall Liquid Dock, remove that line too.
 
 ## Privacy
 
-- It asks for no accounts or passwords, and makes no network connections of its own.
+- It asks for no accounts or passwords. It only goes online when you click **Check for updates** or **Update**: it asks GitHub for the latest version and downloads it. No data about you or your PC is added to the request.
 - **Claude Code:** reads session transcripts and status in `~/.claude`. It does not open your credentials.
 - **Wi-Fi:** only looks for networks while the panel is open. It never sees or stores passwords; new ones are typed into Windows.
 - **WhatsApp:** reads Windows notifications, in memory only. It never stores them.
@@ -223,6 +224,7 @@ To try it without hiding the taskbar: `liquid-dock.exe --keep-taskbar`. To take 
 | `app.rs` | Content, layout, animation and interaction |
 | `bluetooth.rs` | Bluetooth audio devices: status, connect, disconnect |
 | `wifi.rs` | Nearby networks, connecting to saved ones |
+| `update.rs` | Finding and installing new versions |
 | `panel.rs` | The rows shared by the volume, Bluetooth and Wi-Fi panels |
 | `fit.rs` | What to fold, shrink or hide when not everything fits |
 | `gfx.rs`, `glass.rs` | Composition, glass and drawing |

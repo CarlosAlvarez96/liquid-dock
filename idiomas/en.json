@@ -134,5 +134,12 @@
   "unmute": "Unmute",
   "sound_settings": "Sound settings",
   "date_settings": "Set date and time",
-  "power_settings": "Power settings"
+  "power_settings": "Power settings",
+  "update_search": "Check for updates",
+  "update_searching": "Checking…",
+  "update_latest": "Up to date",
+  "update_downloading": "Downloading…",
+  "update_installing": "Installing…",
+  "update_failed": "Failed",
+  "update_to": "Update to {0}"
 }

@@ -152,7 +152,7 @@ const
 var
   { Desinstalador y versión de lo que ya había; vacíos si no estaba instalado. }
   OldUninstaller, OldVersion, OldName, OldLanguage: String;
-  AutoBefore, Leaving: Boolean;
+  AutoBefore, Leaving, WasOpen, Done: Boolean;
   Choice: TInputOptionWizardPage;
 
 function FindOld: Boolean;
@@ -266,6 +266,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   ExtractTemporaryFile('liquid-dock.exe');
+  WasOpen := CheckForMutexes('LiquidDock');
   if not CloseDock(ExpandConstant('{tmp}\liquid-dock.exe')) then
   begin
     Result := CustomMessage('StillOpen');
@@ -303,11 +304,25 @@ procedure CurStepChanged(Step: TSetupStep);
 begin
   if Step <> ssPostInstall then
     Exit;
+  Done := True;
   SaveLanguage;
   if WizardIsTaskSelected('auto') or WizardIsTaskSelected('auto2') then
     RegWriteStringValue(HKCU, RunKey, 'LiquidDock', '"' + ExpandConstant('{app}\liquid-dock.exe') + '"')
   else
     RegDeleteValue(HKCU, RunKey, 'LiquidDock');
+end;
+
+{ Si se cerró el dock para actualizarlo y no se ha podido, vuelve a abrir el que había. }
+procedure DeinitializeSetup;
+var
+  Exe: String;
+  Code: Integer;
+begin
+  if Done or not WasOpen or (OldUninstaller = '') or CheckForMutexes('LiquidDock') then
+    Exit;
+  Exe := ExtractFilePath(OldUninstaller) + 'liquid-dock.exe';
+  if FileExists(Exe) then
+    Exec(Exe, '', '', SW_SHOW, ewNoWait, Code);
 end;
 
 function InitializeUninstall: Boolean;

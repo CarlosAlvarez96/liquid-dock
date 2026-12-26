@@ -134,5 +134,12 @@
   "unmute": "Ton einschalten",
   "sound_settings": "Soundeinstellungen",
   "date_settings": "Datum und Uhrzeit einstellen",
-  "power_settings": "Energieeinstellungen"
+  "power_settings": "Energieeinstellungen",
+  "update_search": "Nach Updates suchen",
+  "update_searching": "Suche läuft…",
+  "update_latest": "Aktuell",
+  "update_downloading": "Lädt…",
+  "update_installing": "Installiert…",
+  "update_failed": "Fehler",
+  "update_to": "Auf {0} aktualisieren"
 }

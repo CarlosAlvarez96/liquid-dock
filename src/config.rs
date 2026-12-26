@@ -116,8 +116,28 @@ impl Config {
 
     pub fn save(&self) {
         if let Ok(s) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path(), s);
+            // De una vez: si se corta a medias, queda el archivo anterior.
+            let new = data_dir().join("config.json.new");
+            if std::fs::write(&new, s).is_ok() {
+                let _ = std::fs::rename(new, path());
+            }
         }
+    }
+
+    /// Cambia las rutas que dependen de la versión de la app por las que no cambian. Dice si había alguna.
+    pub fn settle(&mut self) -> bool {
+        let mut changed = false;
+        for list in [&mut self.pins, &mut self.order] {
+            let mut new: Vec<String> = vec![];
+            for k in list.iter().map(|k| crate::windows_list::lasting(k)) {
+                if !new.iter().any(|n| n.eq_ignore_ascii_case(&k)) {
+                    new.push(k);
+                }
+            }
+            changed |= *list != new;
+            *list = new;
+        }
+        changed
     }
 
     pub fn is_pinned(&self, key: &str) -> bool {

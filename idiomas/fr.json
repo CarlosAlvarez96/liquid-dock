@@ -134,5 +134,12 @@
   "unmute": "Rétablir le son",
   "sound_settings": "Paramètres audio",
   "date_settings": "Régler la date et l’heure",
-  "power_settings": "Paramètres d’alimentation"
+  "power_settings": "Paramètres d’alimentation",
+  "update_search": "Rechercher une mise à jour",
+  "update_searching": "Recherche…",
+  "update_latest": "À jour",
+  "update_downloading": "Téléchargement…",
+  "update_installing": "Installation…",
+  "update_failed": "Échec",
+  "update_to": "Passer à la {0}"
 }

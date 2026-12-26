@@ -14,6 +14,7 @@ mod panel;
 mod system;
 mod taskbar;
 mod tray;
+mod update;
 mod wifi;
 mod windows_list;
 
@@ -52,12 +53,14 @@ pub struct Data {
     pub installed: feeds::Installed,
     /// Elementos en la papelera; solo se cuentan si su widget está activado.
     pub trash: i64,
+    pub update: update::State,
 }
 
 pub static WATCH_TRASH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub type Shared = Arc<Mutex<Data>>;
 
 const WM_WORKER: u32 = WM_APP + 1;
+const WM_TASKBAR_READY: u32 = WM_APP + 2;
 const TIMER_TICK: usize = 1;
 const TIMER_WINDOWS: usize = 2;
 /// Código de salida con el que el vigilante vuelve a arrancar el dock.
@@ -124,6 +127,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let _ = KillTimer(Some(hwnd), TIMER_WINDOWS);
             push(Event::WindowsChanged);
         }
+        WM_TASKBAR_READY => tray::start(),
         WM_WORKER => push(Event::WorkerData),
         WM_DISPLAYCHANGE | WM_DPICHANGED => push(Event::DisplayChanged),
         WM_CLOSE => push(Event::Quit),
@@ -185,9 +189,14 @@ fn window(name: PCWSTR, ex: WINDOW_EX_STYLE) -> Result<HWND> {
     }
 }
 
+/// Si un hilo falló con los datos en la mano, los demás siguen con lo que haya.
+pub fn lock(s: &Shared) -> std::sync::MutexGuard<'_, Data> {
+    s.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Cambia su parte de los datos y avisa al dock solo si algo es distinto.
 fn publish(shared: &Shared, hwnd: isize, f: impl FnOnce(&mut Data)) {
-    let mut s = shared.lock().unwrap();
+    let mut s = lock(shared);
     let mut d = s.clone();
     f(&mut d);
     if *s != d {
@@ -221,6 +230,9 @@ fn workers(shared: Shared, commands: Receiver<feeds::Command>, radio: Receiver<b
                 let (net, c, b) = (system::network(), reader.poll(), system::battery());
                 publish(&s, hwnd, |d| (d.net, d.claude, d.battery) = (net, c, b));
             }
+            if n == 20 && lock(&s).update == update::State::Idle {
+                update::clean();
+            }
             if n % 40 == 0 {
                 let g = steam.recent();
                 let i = feeds::installed();
@@ -233,7 +245,7 @@ fn workers(shared: Shared, commands: Receiver<feeds::Command>, radio: Receiver<b
     spawn(Box::new(move |s| wifi::run(s, wifi, hwnd)));
     spawn(Box::new(move |s| feeds::media_loop(commands, |p| publish(&s, hwnd, |d| d.playing = p))));
     spawn(Box::new(move |s| loop {
-        let m = feeds::messages().unwrap_or_default();
+        let m = if lock(&s).installed.whatsapp { feeds::messages().unwrap_or_default() } else { vec![] };
         publish(&s, hwnd, |d| d.messages = m);
         std::thread::sleep(Duration::from_secs(2));
     }));
@@ -269,12 +281,15 @@ fn guard(pid: u32) {
             taskbar::restore();
             return;
         };
+        let started = Instant::now();
         WaitForSingleObject(p, INFINITE);
         let mut code = 0;
         let _ = GetExitCodeProcess(p, &mut code);
         let _ = CloseHandle(p);
         taskbar::restore();
-        if code == EXIT_RESTART {
+        // 1 es que lo han cerrado desde el Administrador de tareas. Si falla nada más abrirse, no se insiste.
+        let crashed = !matches!(code, 0 | 1) && started.elapsed() > Duration::from_secs(30);
+        if code == EXIT_RESTART || crashed {
             let _ = std::process::Command::new(exe()).spawn();
         }
     }
@@ -295,10 +310,18 @@ fn run() -> Result<()> {
 
         let (mut cfg, first) = config::Config::load();
         idiomas::set(&cfg.language);
+        // Lo que tarda se va adelantando mientras se prepara la ventana.
+        let installed = std::thread::spawn(|| {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            feeds::installed()
+        });
         if first {
             cfg.pins = windows_list::taskbar_pins();
+        }
+        if cfg.settle() || first {
             cfg.save();
         }
+        app::preload(&cfg);
         if std::env::args().any(|a| a == "--keep-taskbar") {
             cfg.hide_taskbar = false;
         }
@@ -333,6 +356,7 @@ fn run() -> Result<()> {
         // Si falla, el dock funciona igual; solo no se podrán soltar archivos.
         let _ = drop::register(input);
 
+        let (show, shown) = channel();
         if cfg.hide_taskbar {
             use std::os::windows::process::CommandExt;
             std::process::Command::new(exe())
@@ -340,17 +364,28 @@ fn run() -> Result<()> {
                 .creation_flags(0x0800_0000)
                 .spawn()
                 .map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
-            taskbar::hide();
+            taskbar::cover();
+            // Mientras lo hace, el Explorador no contesta a nada más: que espere a que el dock se vea.
+            taskbar::later(move || {
+                if shown.recv().is_ok() {
+                    taskbar::hide();
+                }
+            });
         }
 
         let shared = Shared::default();
         {
-            let mut s = shared.lock().unwrap();
-            (s.installed, s.battery) = (feeds::installed(), system::battery());
+            let mut s = lock(&shared);
+            (s.installed, s.battery) = (installed.join().unwrap_or_default(), system::battery());
         }
         let ((tx, rx), (radio_tx, radio_rx), (wifi_tx, wifi_rx)) = (channel(), channel(), channel());
         let mut app = App::new(cfg, shared.clone(), tx, radio_tx, wifi_tx, stage, input, pop)?;
-        tray::start();
+        let _ = show.send(());
+        // La bandeja necesita que la barra de Windows ya esté apartada.
+        let done = input.0 as isize;
+        taskbar::later(move || {
+            let _ = PostMessageW(Some(HWND(done as *mut c_void)), WM_TASKBAR_READY, WPARAM(0), LPARAM(0));
+        });
         if std::env::args().any(|a| a == "--demo") {
             // Con --sin-apps se ve como en un portátil sin ninguna de las apps de los widgets.
             let bare = std::env::args().any(|a| a == "--sin-apps");

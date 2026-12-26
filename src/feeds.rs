@@ -212,9 +212,6 @@ pub struct Message {
 
 /// Notificaciones de WhatsApp pendientes, la más nueva primero. Solo en memoria, nunca a disco.
 pub fn messages() -> Result<Vec<Message>> {
-    if !crate::windows_list::app_exists(WHATSAPP) {
-        return Ok(vec![]);
-    }
     let l = UserNotificationListener::Current()?;
     let mut access = l.GetAccessStatus()?;
     // Se pide una sola vez por arranque, aunque se cierre la pregunta sin contestar.
@@ -387,6 +384,7 @@ pub fn demo() -> crate::Data {
     let open = !std::env::args().any(|a| a == "--sin-sesion");
     let message = |id, from: &str, text: &str| Message { id, from: from.into(), text: text.into(), at: now - 60 };
     crate::Data {
+        update: Default::default(),
         wifi: crate::wifi::State {
             present: true,
             on: true,

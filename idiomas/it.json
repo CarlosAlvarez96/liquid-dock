@@ -134,5 +134,12 @@
   "unmute": "Attiva audio",
   "sound_settings": "Impostazioni audio",
   "date_settings": "Imposta data e ora",
-  "power_settings": "Impostazioni di alimentazione"
+  "power_settings": "Impostazioni di alimentazione",
+  "update_search": "Cerca aggiornamenti",
+  "update_searching": "Ricerca…",
+  "update_latest": "Aggiornato",
+  "update_downloading": "Download…",
+  "update_installing": "Installazione…",
+  "update_failed": "Non riuscito",
+  "update_to": "Aggiorna alla {0}"
 }

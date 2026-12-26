@@ -24,6 +24,7 @@ pub enum Act {
     Language(&'static str),
     Widget(&'static str),
     Autostart,
+    Update,
     EditConfig,
     Quit,
     AppMute(String),

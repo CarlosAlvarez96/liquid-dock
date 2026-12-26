@@ -10,7 +10,7 @@
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
 ![Rust](https://img.shields.io/badge/Rust-nativo-B7410E)
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3DA639)
-![1.5 MB](https://img.shields.io/badge/tamaño-1.5_MB-8A2BE2)
+![1.7 MB](https://img.shields.io/badge/tamaño-1.7_MB-8A2BE2)
 
 ![Los iconos crecen al pasar el ratón y YouTube cambia de sitio al arrastrarlo](docs/es/demo.gif)
 
@@ -92,7 +92,7 @@ Sin ninguna abierta queda solo la mascota. Púlsala para reanudar una guardada e
 |---|---|
 | 📐 **Siempre cabe** | Si falta sitio recoge los widgets, después encoge un poco y, por último, pasa las apps menos usadas a un menú **+N**. |
 | 🕹️ **No molesta al jugar** | Desaparece con cualquier aplicación a pantalla completa. |
-| 🪶 **Ligero** | Un solo programa de 1,5 MB. Sin Electron, sin WebView y sin telemetría. |
+| 🪶 **Ligero** | Un solo programa de 1,7 MB. Sin Electron, sin WebView y sin telemetría. |
 
 ## Instalación
 
@@ -117,7 +117,8 @@ de todos, y certifica su origen. Para comprobar tu descarga con [GitHub CLI](htt
 **¿Quieres volver a la barra de siempre?** Pulsa el engranaje, junto al reloj, y **Salir de Liquid Dock**.
 Para quitarlo del todo, vuelve a abrir el instalador y elige **Desinstalar Liquid Dock**, o ve a Configuración → Aplicaciones → Aplicaciones instaladas → Liquid Dock → Desinstalar.
 
-**¿Ya lo tienes y hay versión nueva?** Abre el instalador nuevo: detecta la anterior, la quita y conserva tus ajustes.
+**¿Ya lo tienes y hay versión nueva?** Desde la 0.14.0, pulsa el engranaje y **Buscar actualizaciones**. Si la hay, pulsa
+**Actualizar**: la descarga de GitHub, comprueba que su huella es la publicada, la instala y vuelve a abrir el dock. También puedes abrir tú el instalador nuevo: detecta la anterior, la quita y conserva tus ajustes.
 
 **¿No aparece la barra de Windows?** Un proceso vigilante la devuelve si Liquid Dock se cierra de golpe. Si aun así
 falta, abre Liquid Dock desde el menú Inicio (tecla Windows) y sal desde el engranaje.
@@ -141,7 +142,7 @@ sin firmar. En ese equipo no podrás usar Liquid Dock; no recomendamos desactiva
 | Red | Panel del wifi: interruptor, redes cercanas, conectar a las guardadas | Configuración de red | |
 | Bluetooth | Panel: interruptor, conectar o desconectar auriculares y altavoces | Ajustes, quitar | Clic central: conectar o desconectar, si solo tienes uno |
 | Batería | Ajustes de energía | Ajustes de energía | |
-| Engranaje | Preferencias: tamaño, tema, opacidad del cristal, icono de Inicio, widgets, idioma, salir | Lo mismo | |
+| Engranaje | Preferencias: tamaño, tema, opacidad del cristal, icono de Inicio, widgets, idioma, actualizaciones, salir | Lo mismo | |
 | +N | Las apps que no caben | Lo mismo | |
 | Reloj | Calendario | Ajustar fecha y hora | |
 
@@ -182,7 +183,7 @@ Si desinstalas Liquid Dock, quita también esa línea.
 
 ## Privacidad
 
-- No pide cuentas ni contraseñas, y no hace conexiones de red propias.
+- No pide cuentas ni contraseñas. Solo se conecta a internet cuando pulsas **Buscar actualizaciones** o **Actualizar**: pregunta a GitHub por la última versión y la descarga. No añade a la petición ningún dato tuyo ni de tu PC.
 - **Claude Code:** lee las transcripciones y el estado de las sesiones en `~/.claude`. No abre las credenciales.
 - **Wifi:** solo busca redes con el panel abierto. Nunca ve ni guarda contraseñas; las nuevas se escriben en Windows.
 - **WhatsApp:** lee las notificaciones de Windows, solo en memoria. Nunca las guarda.
@@ -223,6 +224,7 @@ Para probar sin ocultar la barra: `liquid-dock.exe --keep-taskbar`. Para hacer c
 | `app.rs` | Contenido, disposición, animación e interacción |
 | `bluetooth.rs` | Dispositivos de sonido Bluetooth: estado, conectar, desconectar |
 | `wifi.rs` | Redes cercanas, conectar a las guardadas |
+| `update.rs` | Buscar e instalar versiones nuevas |
 | `panel.rs` | Las filas que comparten los paneles de volumen, Bluetooth y wifi |
 | `fit.rs` | Qué recoger, encoger o esconder cuando no cabe todo |
 | `gfx.rs`, `glass.rs` | Composición, cristal y dibujo |

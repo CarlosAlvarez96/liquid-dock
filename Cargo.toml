@@ -1,6 +1,6 @@
 [package]
 name = "liquid-dock"
-version = "0.13.1"
+version = "0.14.0"
 edition = "2021"
 description = "Dock de cristal para Windows 11"
 
@@ -10,13 +10,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = "0.4"
 windows-numerics = "0.3"
+windows-future = "0.3"
 
 [dependencies.windows]
 version = "0.62"
 features = [
   "Devices_Radios", "Foundation", "Foundation_Collections", "Foundation_Numerics", "Graphics", "Graphics_DirectX", "Graphics_Effects",
   "ApplicationModel", "Media", "Media_Control", "Networking_Connectivity", "Storage", "Storage_Streams", "System",
-  "UI", "UI_Notifications", "UI_Notifications_Management", "Win32_Graphics_Imaging", "UI_Composition", "UI_Composition_Desktop",
+  "Web_Http", "Web_Http_Filters", "Web_Http_Headers", "Win32_Security_Cryptography", "UI", "UI_Notifications", "UI_Notifications_Management", "Win32_Graphics_Imaging", "UI_Composition", "UI_Composition_Desktop",
   "Win32_Devices_Bluetooth", "Win32_Devices_FunctionDiscovery", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common",
   "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectWrite",
   "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi",
