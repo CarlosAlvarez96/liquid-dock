@@ -221,7 +221,7 @@ Para probar sin ocultar la barra: `liquid-dock.exe --keep-taskbar`. Para hacer c
 | Archivo | |
 |---|---|
 | `main.rs` | Arranque, ventanas, hilos y vigilante |
-| `app.rs` | Contenido, disposición, animación e interacción |
+| `app.rs`, `app/*.rs` | Contenido, disposición, animación e interacción; dibujo, paneles y menús |
 | `bluetooth.rs` | Dispositivos de sonido Bluetooth: estado, conectar, desconectar |
 | `wifi.rs` | Redes cercanas, conectar a las guardadas |
 | `update.rs` | Buscar e instalar versiones nuevas |

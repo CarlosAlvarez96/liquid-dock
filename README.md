@@ -221,7 +221,7 @@ To try it without hiding the taskbar: `liquid-dock.exe --keep-taskbar`. To take 
 | File | |
 |---|---|
 | `main.rs` | Startup, windows, threads and watchdog |
-| `app.rs` | Content, layout, animation and interaction |
+| `app.rs`, `app/*.rs` | Content, layout, animation and interaction; drawing, panels and menus |
 | `bluetooth.rs` | Bluetooth audio devices: status, connect, disconnect |
 | `wifi.rs` | Nearby networks, connecting to saved ones |
 | `update.rs` | Finding and installing new versions |
