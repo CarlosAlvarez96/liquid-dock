@@ -20,7 +20,7 @@
 
 Liquid Dock sustituye la barra de tareas por un dock translúcido que ocupa solo lo que ocupa su contenido.
 Está escrito en Rust sobre las API gráficas de Windows: sin Electron, sin WebView y sin telemetría.
-En el equipo donde se desarrolla usa unos 100 MB de RAM y menos del 1 % de un núcleo en reposo.
+En el equipo donde se desarrolla usa unos 100 MB de RAM y alrededor del 1 % de un núcleo.
 
 ## Lo mejor, en movimiento
 

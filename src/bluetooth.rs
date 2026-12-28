@@ -42,7 +42,9 @@ pub fn radio(kind: RadioKind) -> Option<Radio> {
 }
 
 pub fn devices() -> Vec<Device> {
-    let ends = ends().unwrap_or_default();
+    // Recorrer las salidas de sonido es lo que cuesta: solo si hay algo enlazado.
+    let all = std::cell::OnceCell::new();
+    let heard = |a: u64| of(a, all.get_or_init(|| known_ends())).iter().any(|e| e.active);
     let search = BLUETOOTH_DEVICE_SEARCH_PARAMS {
         dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
         fReturnAuthenticated: true.into(),
@@ -63,7 +65,7 @@ pub fn devices() -> Vec<Device> {
                     address,
                     name: String::from_utf16_lossy(&i.szName[..n]),
                     // El enlace se abre antes que el sonido y tarda más en cerrarse: cuenta cuando ya se puede oír.
-                    connected: i.fConnected.as_bool() && of(address, &ends).iter().any(|e| e.active),
+                    connected: i.fConnected.as_bool() && heard(address),
                 });
             }
             if BluetoothFindNextDevice(find, &mut i).is_err() {
@@ -86,12 +88,33 @@ unsafe fn text(p: PWSTR) -> String {
 }
 
 /// Una entrada o salida de sonido de Windows.
+#[derive(Clone)]
 struct End {
     container: Option<GUID>,
     filter: String,
     active: bool,
     /// Identificador, si es una salida.
     output: Option<String>,
+}
+
+/// Las mismas de la última vez si Windows sigue teniendo las mismas y en el mismo estado.
+fn known_ends() -> Vec<End> {
+    type Known = (Vec<(String, u32)>, Vec<End>);
+    thread_local!(static LAST: std::cell::RefCell<Known> = const { std::cell::RefCell::new((vec![], vec![])) });
+    let now = || -> Result<Vec<(String, u32)>> {
+        unsafe {
+            let all = crate::system::enumerator()?.EnumAudioEndpoints(eAll, DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_UNPLUGGED.0))?;
+            (0..all.GetCount()?).map(|i| all.Item(i).and_then(|d| Ok((text(d.GetId()?), d.GetState()?.0)))).collect()
+        }
+    };
+    let Ok(now) = now() else { return ends().unwrap_or_default() };
+    LAST.with_borrow_mut(|l| {
+        if l.0 != now {
+            // Si falla, se vuelve a intentar en la siguiente vuelta.
+            *l = ends().map_or_else(|_| Default::default(), |e| (now, e));
+        }
+        l.1.clone()
+    })
 }
 
 fn ends() -> Result<Vec<End>> {

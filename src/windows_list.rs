@@ -267,6 +267,42 @@ pub fn trash_count() -> i64 {
     i.i64NumItems
 }
 
+/// Contar la papelera cuesta mucho y mirar la fecha de sus carpetas, casi nada: solo se cuenta si cambian.
+#[derive(Default)]
+pub struct Trash {
+    seen: Vec<(std::path::PathBuf, std::time::SystemTime)>,
+    counted: Option<std::time::Instant>,
+    count: i64,
+}
+
+impl Trash {
+    pub fn poll(&mut self) -> i64 {
+        // Se mira antes de contar: lo que cambie mientras tanto se verá en la siguiente vuelta.
+        let now = trash_folders();
+        // De vez en cuando se cuenta igualmente, por si algún disco no lleva bien las fechas.
+        if self.seen != now || self.counted.is_none_or(|t| t.elapsed().as_secs() >= 60) {
+            (self.seen, self.counted, self.count) = (now, Some(std::time::Instant::now()), trash_count());
+        }
+        self.count
+    }
+}
+
+/// Las carpetas de la papelera de cada disco interno, con su última modificación.
+fn trash_folders() -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| format!("{}:\\", (b'A' + i) as char))
+        // 3: disco fijo.
+        .filter(|d| unsafe { GetDriveTypeW(&HSTRING::from(d)) } == 3)
+        .filter_map(|d| std::fs::read_dir(format!("{d}$Recycle.Bin")).ok())
+        .flat_map(|r| r.flatten())
+        // La fecha se pide a la propia carpeta: la del listado puede ir atrasada.
+        .filter_map(|e| Some((e.path(), std::fs::metadata(e.path()).ok()?.modified().ok()?)))
+        .collect()
+}
+
 /// Windows pide confirmación antes de borrar nada.
 pub fn empty_trash() {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};

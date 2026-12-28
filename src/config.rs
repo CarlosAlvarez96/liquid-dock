@@ -39,10 +39,15 @@ impl Default for Config {
     }
 }
 
+/// La carpeta se crea una vez: los ajustes se miran varias veces por segundo.
 pub fn data_dir() -> PathBuf {
-    let d = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("LiquidDock");
-    let _ = std::fs::create_dir_all(&d);
-    d
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let d = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("LiquidDock");
+        let _ = std::fs::create_dir_all(&d);
+        d
+    })
+    .clone()
 }
 
 fn path() -> PathBuf {

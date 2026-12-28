@@ -210,8 +210,37 @@ pub struct Message {
     pub at: i64,
 }
 
+/// Lo ya leído de cada notificación pendiente, por su número y su hora; `None` si no es de WhatsApp.
+type Seen = std::collections::HashMap<(u32, i64), Option<Message>>;
+
+/// Pedir la lista a Windows cuesta mucho y solo avisa de los cambios a las apps empaquetadas.
+/// Se mira cuándo cambió su archivo de notificaciones, sin abrirlo, y solo entonces se pide.
+#[derive(Default)]
+pub struct Inbox {
+    seen: Seen,
+    changed: Option<std::time::SystemTime>,
+    asked: Option<std::time::Instant>,
+    list: Vec<Message>,
+}
+
+impl Inbox {
+    pub fn poll(&mut self) -> Vec<Message> {
+        let file = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
+            .join("Microsoft\\Windows\\Notifications\\wpndatabase.db-wal");
+        // Se mira antes de pedirla: lo que llegue mientras tanto se verá en la siguiente vuelta.
+        let changed = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+        // Ese archivo no está documentado: si algún día deja de cambiar, los mensajes solo tardan algo más.
+        let wait = Duration::from_secs(if changed.is_some() { 10 } else { 2 });
+        if changed != self.changed || self.asked.is_none_or(|t| t.elapsed() >= wait) {
+            (self.changed, self.asked) = (changed, Some(std::time::Instant::now()));
+            self.list = messages(&mut self.seen).unwrap_or_default();
+        }
+        self.list.clone()
+    }
+}
+
 /// Notificaciones de WhatsApp pendientes, la más nueva primero. Solo en memoria, nunca a disco.
-pub fn messages() -> Result<Vec<Message>> {
+fn messages(seen: &mut Seen) -> Result<Vec<Message>> {
     let l = UserNotificationListener::Current()?;
     let mut access = l.GetAccessStatus()?;
     // Se pide una sola vez por arranque, aunque se cierre la pregunta sin contestar.
@@ -223,8 +252,15 @@ pub fn messages() -> Result<Vec<Message>> {
         return Ok(vec![]);
     }
     let generic = KnownNotificationBindings::ToastGeneric()?;
-    let mut out = vec![];
+    let mut now = Seen::new();
     for n in l.GetNotificationsAsync(NotificationKinds::Toast)?.join()? {
+        let (Ok(id), Ok(created)) = (n.Id(), n.CreationTime()) else { continue };
+        let key = (id, created.UniversalTime);
+        // Leer una notificación es lo que cuesta: cada una, una sola vez.
+        if let Some(m) = seen.remove(&key) {
+            now.insert(key, m);
+            continue;
+        }
         let read = || -> Result<Option<Message>> {
             if !n.AppInfo()?.AppUserModelId()?.to_string().eq_ignore_ascii_case(WHATSAPP) {
                 return Ok(None);
@@ -234,13 +270,15 @@ pub fn messages() -> Result<Vec<Message>> {
                 t.push(e.Text()?.to_string().replace(['\r', '\n'], " "));
             }
             let from = if t.is_empty() { "WhatsApp".into() } else { t.remove(0) };
-            let at = n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600;
-            Ok(Some(Message { id: n.Id()?, from, text: t.join(" "), at }))
+            let at = created.UniversalTime / 10_000_000 - 11_644_473_600;
+            Ok(Some(Message { id, from, text: t.join(" "), at }))
         };
-        if let Ok(Some(m)) = read() {
-            out.push(m);
+        if let Ok(m) = read() {
+            now.insert(key, m);
         }
     }
+    let mut out: Vec<Message> = now.values().flatten().cloned().collect();
+    *seen = now;
     out.sort_by(|a, b| (b.at, b.id).cmp(&(a.at, a.id)));
     out.truncate(10);
     Ok(out)

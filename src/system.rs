@@ -36,10 +36,21 @@ pub fn network() -> Net {
     read().unwrap_or_default()
 }
 
+/// Uno por hilo, porque se usa varias veces por segundo.
+pub fn enumerator() -> windows::core::Result<IMMDeviceEnumerator> {
+    thread_local!(static ONE: std::cell::OnceCell<IMMDeviceEnumerator> = const { std::cell::OnceCell::new() });
+    ONE.with(|o| match o.get() {
+        Some(e) => Ok(e.clone()),
+        None => {
+            let e: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)? };
+            Ok(o.get_or_init(|| e).clone())
+        }
+    })
+}
+
 fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
     unsafe {
-        let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        e.GetDefaultAudioEndpoint(eRender, eMultimedia)?.Activate(CLSCTX_ALL, None)
+        enumerator()?.GetDefaultAudioEndpoint(eRender, eMultimedia)?.Activate(CLSCTX_ALL, None)
     }
 }
 

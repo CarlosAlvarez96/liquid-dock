@@ -209,21 +209,23 @@ fn publish(shared: &Shared, hwnd: isize, f: impl FnOnce(&mut Data)) {
 }
 
 fn workers(shared: Shared, commands: Receiver<feeds::Command>, radio: Receiver<bluetooth::Command>, wifi: Receiver<wifi::Command>, hwnd: isize) {
-    let spawn = |f: Box<dyn FnOnce(Shared) + Send>| {
+    // Con nombre, para ver cuánto gasta cada uno.
+    let spawn = |name: &str, f: Box<dyn FnOnce(Shared) + Send>| {
         let s = shared.clone();
-        std::thread::spawn(move || unsafe {
+        let _ = std::thread::Builder::new().name(name.into()).spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             f(s)
         });
     };
-    spawn(Box::new(move |s| {
+    spawn("sondeos", Box::new(move |s| {
         let mut reader = claude::Reader::default();
         let mut steam = feeds::Steam::default();
+        let mut trash = windows_list::Trash::default();
         for n in 0u32.. {
             let vol = system::volume();
             publish(&s, hwnd, |d| d.vol = vol);
             if n % 4 == 0 && WATCH_TRASH.load(std::sync::atomic::Ordering::Relaxed) {
-                let t = windows_list::trash_count();
+                let t = trash.poll();
                 publish(&s, hwnd, |d| d.trash = t);
             }
             if n % 8 == 0 {
@@ -241,13 +243,17 @@ fn workers(shared: Shared, commands: Receiver<feeds::Command>, radio: Receiver<b
             std::thread::sleep(Duration::from_millis(500));
         }
     }));
-    spawn(Box::new(move |s| bluetooth::run(s, radio, hwnd)));
-    spawn(Box::new(move |s| wifi::run(s, wifi, hwnd)));
-    spawn(Box::new(move |s| feeds::media_loop(commands, |p| publish(&s, hwnd, |d| d.playing = p))));
-    spawn(Box::new(move |s| loop {
-        let m = if lock(&s).installed.whatsapp { feeds::messages().unwrap_or_default() } else { vec![] };
-        publish(&s, hwnd, |d| d.messages = m);
-        std::thread::sleep(Duration::from_secs(2));
+    spawn("bluetooth", Box::new(move |s| bluetooth::run(s, radio, hwnd)));
+    spawn("wifi", Box::new(move |s| wifi::run(s, wifi, hwnd)));
+    spawn("musica", Box::new(move |s| feeds::media_loop(commands, |p| publish(&s, hwnd, |d| d.playing = p))));
+    spawn("whatsapp", Box::new(move |s| {
+        let mut inbox = feeds::Inbox::default();
+        loop {
+            let there = lock(&s).installed.whatsapp;
+            let m = if there { inbox.poll() } else { vec![] };
+            publish(&s, hwnd, |d| d.messages = m);
+            std::thread::sleep(Duration::from_secs(2));
+        }
     }));
 }
 
@@ -500,5 +506,51 @@ fn main() {
                 taskbar::restore();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::WindowsProgramming::QueryProcessCycleTime;
+
+    /// Lo que cuesta cada sondeo, solo leyendo: `cargo test --profile fast coste -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn coste() {
+        let cycles = || unsafe {
+            let mut c = 0;
+            let _ = QueryProcessCycleTime(GetCurrentProcess(), &mut c);
+            c
+        };
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let (t, c) = (Instant::now(), cycles());
+        while t.elapsed() < Duration::from_millis(300) {}
+        let per_ms = (cycles() - c) as f64 / t.elapsed().as_secs_f64() / 1000.0;
+        // Cada cuántos milisegundos se hace.
+        let measure = |name: &str, every: f64, f: &mut dyn FnMut()| {
+            f();
+            let c = cycles();
+            (0..20).for_each(|_| f());
+            let ms = (cycles() - c) as f64 / per_ms / 20.0;
+            println!("{name:<12} {ms:>7.2} ms  cada {every:>6} ms  {:>5.2} %", ms / every * 100.0);
+        };
+        let mut reader = claude::Reader::default();
+        let mut steam = feeds::Steam::default();
+        let (mut trash, mut inbox) = (windows_list::Trash::default(), feeds::Inbox::default());
+        measure("volumen", 500.0, &mut || { system::volume(); });
+        measure("papelera", 2000.0, &mut || { trash.poll(); });
+        measure("red", 4000.0, &mut || drop(system::network()));
+        measure("claude", 4000.0, &mut || drop(reader.poll()));
+        measure("steam", 20000.0, &mut || drop(steam.recent()));
+        measure("instaladas", 20000.0, &mut || { feeds::installed(); });
+        measure("bluetooth", 3000.0, &mut || drop(bluetooth::devices()));
+        measure("whatsapp", 2000.0, &mut || drop(inbox.poll()));
+        measure("ventanas", 1000.0, &mut || drop(windows_list::list()));
+        measure("ajustes", 250.0, &mut || { config::modified(); });
+        measure("tapado", 250.0, &mut || { windows_list::buried(unsafe { GetForegroundWindow() }); });
+        measure("barra", 250.0, &mut || { taskbar::real_tray(); });
     }
 }

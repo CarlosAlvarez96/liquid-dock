@@ -20,7 +20,7 @@
 
 Liquid Dock replaces the taskbar with a translucent dock that is only as wide as its contents.
 It is written in Rust on top of the Windows graphics APIs: no Electron, no WebView, no telemetry.
-On the machine it is developed on, it uses about 100 MB of RAM and less than 1% of one core when idle.
+On the machine it is developed on, it uses about 100 MB of RAM and around 1% of one core.
 
 ## Highlights
 

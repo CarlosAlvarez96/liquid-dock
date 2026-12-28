@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Tokens {
@@ -71,8 +71,15 @@ struct FileState {
     sdk: bool,
 }
 
+/// Cada cuánto se recorren todas las carpetas; entre medias solo se leen las sesiones abiertas.
+const WALK: Duration = Duration::from_secs(20);
+
 #[derive(Default)]
 pub struct Reader {
+    /// Transcripciones del último recorrido, la más reciente primero.
+    found: Vec<(PathBuf, SystemTime, u32)>,
+    walked: Option<Instant>,
+    live: Vec<String>,
     files: HashMap<PathBuf, FileState>,
     /// Un mensaje ocupa varias líneas con el mismo consumo: se cuenta una vez por id.
     messages: HashMap<String, (NaiveDate, Tokens)>,
@@ -99,12 +106,25 @@ fn collect(dir: &PathBuf, depth: u32, out: &mut Vec<(PathBuf, SystemTime, u32)>)
 
 impl Reader {
     pub fn poll(&mut self) -> Snapshot {
-        let now = SystemTime::now();
-        let mut files = vec![];
-        collect(&claude_dir().join("projects"), 0, &mut files);
-        files.sort_by(|a, b| b.1.cmp(&a.1));
-        let recent = now - Duration::from_secs(8 * 86400);
+        let recent = SystemTime::now() - Duration::from_secs(8 * 86400);
         let live = live_sessions();
+        let mut open: Vec<String> = live.keys().cloned().collect();
+        open.sort();
+        let all = open != self.live || self.walked.is_none_or(|t| t.elapsed() >= WALK) || {
+            // Una sesión recién abierta no tiene archivo hasta el primer mensaje.
+            open.iter().any(|id| !self.found.iter().any(|f| f.0.file_stem().is_some_and(|s| s == id.as_str())))
+        };
+        let mut files = std::mem::take(&mut self.found);
+        if all {
+            files.clear();
+            collect(&claude_dir().join("projects"), 0, &mut files);
+            (self.walked, self.live) = (Some(Instant::now()), open);
+        } else {
+            for f in files.iter_mut().filter(|f| f.0.file_stem().and_then(|s| s.to_str()).is_some_and(|s| live.contains_key(s))) {
+                f.1 = std::fs::metadata(&f.0).and_then(|m| m.modified()).unwrap_or(f.1);
+            }
+        }
+        files.sort_by(|a, b| b.1.cmp(&a.1));
         let pinned = PINNED.lock().map(|p| p.clone()).unwrap_or_default();
         let id_of = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_string();
         let kept = |id: &String| live.contains_key(id) || pinned.contains(id);
@@ -112,6 +132,9 @@ impl Reader {
         for (path, modified, depth) in &files {
             if *depth == 1 {
                 mains += 1;
+            }
+            if !all && !live.contains_key(&id_of(path)) {
+                continue;
             }
             if *modified > recent || (*depth == 1 && (mains <= RECENT + 4 || kept(&id_of(path)))) {
                 self.read_new(path);
@@ -154,6 +177,7 @@ impl Reader {
             });
         }
         (s.five_hour, s.seven_day) = read_limits();
+        self.found = files;
         s
     }
 
