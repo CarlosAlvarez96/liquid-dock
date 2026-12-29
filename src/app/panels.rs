@@ -163,6 +163,7 @@ impl App {
                 self.fold = if self.fold == Some(f) { None } else { Some(f) };
                 self.draw_popup()?;
             }
+            Some(Act::Pick(i)) if self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Windows) => self.pick_window(i),
             Some(Act::Pick(c)) => {
                 let pick = self.pop.as_mut().and_then(|p| p.pick.take());
                 self.close_popup();

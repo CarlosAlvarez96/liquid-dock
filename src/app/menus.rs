@@ -50,6 +50,7 @@ impl App {
 
     pub(super) fn context_menu(&mut self, k: Option<Kind>) -> Result<()> {
         let Some(k) = k else { return Ok(()) };
+        self.peek.done = true;
         if self.menu_at(&k) || (k == Kind::Prefs && self.pop.as_ref().is_some_and(|p| p.kind == PopKind::Prefs && !p.closing)) {
             self.close_popup();
             return Ok(());

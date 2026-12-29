@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn el_codigo_solo_pide_textos_que_existen_y_no_sobra_ninguno() {
-        let code = [include_str!("app.rs"), include_str!("app/draw.rs"), include_str!("app/menus.rs"), include_str!("app/panels.rs"), include_str!("app/popup.rs"),
+        let code = [include_str!("app.rs"), include_str!("app/draw.rs"), include_str!("app/menus.rs"), include_str!("app/panels.rs"), include_str!("app/popup.rs"), include_str!("app/preview.rs"),
             include_str!("claude.rs"), include_str!("feeds.rs")].concat();
         let known = &texts()[0];
         for piece in code.split("t!(\"").skip(1) {

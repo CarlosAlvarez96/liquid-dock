@@ -130,7 +130,7 @@ sin firmar. En ese equipo no podrás usar Liquid Dock; no recomendamos desactiva
 
 | Dónde | Clic | Clic derecho | Otros |
 |---|---|---|---|
-| App | Abrir, enfocar o minimizar | Ventanas, anclar, cerrar | Clic central: nueva ventana |
+| App | Abrir, enfocar o minimizar. Con varias ventanas, sus miniaturas en vivo | Ventanas, anclar, cerrar | Dejar el ratón encima: miniaturas de sus ventanas, si tiene varias. Clic central: nueva ventana |
 | Sesión de Claude | Ir a su pestaña de la terminal. Sin ninguna abierta queda solo la mascota: púlsala para ver las guardadas | Sesiones guardadas | En el panel: pulsa una para reanudarla en una pestaña nueva, fija las que quieras o empieza otra |
 | Consumo de Claude | Desglose | | |
 | Spotify | Abrir; pausa y siguiente | Controles, quitar | |

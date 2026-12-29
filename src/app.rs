@@ -26,6 +26,7 @@ mod draw;
 mod menus;
 mod panels;
 mod popup;
+mod preview;
 
 const DOCK_H: f32 = 66.0;
 const MARGIN: f32 = 7.0;
@@ -132,6 +133,8 @@ enum PopKind {
     Prefs,
     Sessions,
     Menu,
+    /// Las ventanas de una app, en miniatura.
+    Windows,
 }
 
 type Pick = Box<dyn FnOnce(&mut App, u32) -> Result<()>>;
@@ -148,6 +151,9 @@ struct Popup {
     _watch: Option<crate::ClickWatch>,
     rows: Vec<Body>,
     pick: Option<Pick>,
+    /// Ventanas en miniatura, y sus columnas y tamaño.
+    cards: Vec<preview::Card>,
+    grid: (usize, f32),
     /// Lo que se ha bajado, si no cabe entero.
     scroll: f32,
     /// Barra que se está arrastrando.
@@ -192,6 +198,7 @@ pub struct App {
     tip_text: String,
     tip_w: f32,
     pop: Option<Popup>,
+    peek: preview::Peek,
     wins: Vec<Win>,
     active: isize,
     claude: Snapshot,
@@ -413,6 +420,7 @@ impl App {
             tip_text: String::new(),
             tip_w: 0.0,
             pop: None,
+            peek: Default::default(),
             wins: vec![],
             active: 0,
             claude: Snapshot::default(),
@@ -928,7 +936,8 @@ impl App {
             self.turn += 1;
             used.insert(w.key.to_lowercase(), self.turn);
         }
-        self.sync_items()
+        self.sync_items()?;
+        self.refresh_preview()
     }
 
     // ---------------------------------------------------------------- animación
@@ -1104,6 +1113,7 @@ impl App {
         busy |= self.step_slide(hover, dt)?;
         busy |= self.step_tip(hover)?;
         busy |= self.step_popup(dt)?;
+        busy |= self.step_peek(hover)?;
 
         // 4. Zona que recibe el ratón: el dock y, al aumentar, lo que sobresale.
         let up = if self.zoom > 0.0 { overflow.max(0.0) } else { 0.0 };
@@ -1253,6 +1263,7 @@ impl App {
             }
             Event::Leave(_) if self.sliding() => {}
             Event::Leave(_) => {
+                self.wake();
                 if let Some(p) = &mut self.pop {
                     if p.hot.take().is_some() {
                         self.draw_popup()?;
@@ -1579,6 +1590,7 @@ impl App {
                 self.draw_popup()?;
             }
         }
+        self.refresh_preview()?;
         self.reload_config()?;
         if self.bt.busy.is_some() {
             self.sync_items()?;
@@ -1660,7 +1672,13 @@ impl App {
     }
 
     fn click(&mut self, k: Kind) -> Result<bool> {
-        let again = self.menu_at(&k);
+        self.peek.done = true;
+        // La vista ya había salido al pasar el ratón: el clic la deja fija.
+        if self.preview_at(&k) && !self.peek.pinned {
+            self.peek.pinned = true;
+            return Ok(true);
+        }
+        let again = self.menu_at(&k) || self.preview_at(&k);
         if !matches!(k, Kind::Session | Kind::Tray | Kind::Usage | Kind::Vol | Kind::Net | Kind::Bluetooth | Kind::Prefs) && self.pop.is_some() {
             self.close_popup();
         }
@@ -1685,6 +1703,7 @@ impl App {
                     [w] if w.hwnd == self.active && unsafe { !IsIconic(h(w.hwnd)).as_bool() } => wl::minimize(h(w.hwnd)),
                     [w] => wl::activate(h(w.hwnd)),
                     _ if again => {}
+                    _ if self.open_preview(Kind::App(k.clone()), true)? => {}
                     many => {
                         let wins: Vec<isize> = many.iter().map(|w| w.hwnd).collect();
                         let rows = self.window_rows(&k);

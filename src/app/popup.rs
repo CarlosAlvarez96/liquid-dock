@@ -32,7 +32,7 @@ impl App {
             let _ = self.wlan.send(wifi::Command::Watch(true));
         }
         self.pop = Some(Popup {
-            kind, glass, face, anchor, at: (0.0, 0.0), _watch: crate::ClickWatch::start(), pick, scroll: 0.0, size: (0.0, 0.0), icons: vec![], rows, sliding: None, tall: 0.0, clip, hot: None, show: 0.0, closing: false, down: false,
+            kind, glass, face, anchor, at: (0.0, 0.0), _watch: crate::ClickWatch::start(), pick, scroll: 0.0, size: (0.0, 0.0), icons: vec![], rows, sliding: None, cards: vec![], grid: (1, 1.0), tall: 0.0, clip, hot: None, show: 0.0, closing: false, down: false,
         });
         self.raise();
         self.draw_popup()?;
@@ -68,10 +68,16 @@ impl App {
     pub(super) fn draw_popup(&mut self) -> Result<()> {
         let s = self.panel_scale();
         let Some(kind) = self.pop.as_ref().map(|p| p.kind) else { return Ok(()) };
+        if kind == PopKind::Windows {
+            self.draw_preview()?;
+            self.wake();
+            return Ok(());
+        }
         let rows = self.rows(kind);
         let room = self.room_above();
         let Some(p) = &mut self.pop else { return Ok(()) };
         match kind {
+            PopKind::Windows => {}
             PopKind::Tray => {
                 p.icons = tray::icons();
                 let n = p.icons.len();
@@ -195,6 +201,7 @@ impl App {
         let y = (self.dock_rect.1 - 10.0 * s - hh + (1.0 - p.show) * 12.0 * s).round();
         p.glass.place(x, y, w, hh)?;
         p.glass.visual.SetOpacity(p.show)?;
+        preview::place(p, x, y, s);
         let closing = p.closing;
         if !closing {
             let r = self.to_screen(x, y, w, hh);
@@ -213,6 +220,7 @@ impl App {
         match p.kind {
             PopKind::Tray => {}
             PopKind::Usage => return None,
+            PopKind::Windows => return self.preview_hit(x as f32 / s, y as f32 / s),
             _ => return panel::hit(&p.rows, p.size.0, x as f32 / s, y as f32 / s + p.scroll),
         }
         let (x, y) = (x as f32 / s - 8.0, y as f32 / s - 8.0);

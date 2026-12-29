@@ -131,7 +131,7 @@ Liquid Dock will not run on that machine; we do not recommend turning it off jus
 
 | Where | Click | Right click | Other |
 |---|---|---|---|
-| App | Open, focus or minimize | Windows, pin, close | Middle click: new window |
+| App | Open, focus or minimize. With several windows, their live previews | Windows, pin, close | Hover for a moment: previews of its windows, if it has several. Middle click: new window |
 | Claude session | Go to its terminal tab. With none open, only the mascot is left: click it for your saved sessions | Saved sessions | In the panel: click one to resume it in a new terminal tab, pin your favorites, or start a new one |
 | Claude usage | Breakdown | | |
 | Spotify | Open; pause and next | Controls, remove | |
